@@ -3,9 +3,9 @@ package com.stringpage.app
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.widget.SeekBar
+import androidx.appcompat.widget.AppCompatSeekBar
 
-internal class ReaderTimeline(context: Context) : SeekBar(context) {
+internal class ReaderTimeline(context: Context) : AppCompatSeekBar(context) {
     private val marker = Paint(Paint.ANTI_ALIAS_FLAG)
     private var loop: Pair<Float, Float>? = null
 

@@ -42,7 +42,7 @@ An Android Guitar Pro score reader, practice player, and touch editor for phones
 
 下载 `.apk` 文件到安卓设备安装，最低 Android 8.0。该安装包包含 ARM64、ARMv7、x86 和 x86_64，沿用项目发布签名。Release 页面中的 `Source code` 是源码压缩包，直接安装请选 APK 附件。
 
-SHA-256 为 `0cad358ccd4f52e932bb48397ee62a7bc141d9e557968f647bd0fb02fb21da78`。可下载 [SHA-256 校验文件](https://github.com/TOGETOGE01/StringPage/releases/download/v1.39.12/SHA256-1.39.12.txt)。
+SHA-256 为 `9d4dc82f02a89cbab8cfdf929f39918c3933ecbd7f7b2d38f5809012804b725f`。可下载 [SHA-256 校验文件](https://github.com/TOGETOGE01/StringPage/releases/download/v1.39.12/SHA256-1.39.12.txt)。
 
 **[下载 Strat-Guitar 电吉他音色库（.gp7bank，52.8 MiB）](https://github.com/TOGETOGE01/StringPage/releases/download/v1.35.0/Strat-Guitar.gp7bank)** · [音色库获取与导入指南](docs/USER_GUIDE.md#音色库管理与单音试听)
 
