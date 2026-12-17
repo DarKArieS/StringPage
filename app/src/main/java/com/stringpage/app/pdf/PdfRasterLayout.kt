@@ -27,7 +27,7 @@ internal class PdfRasterPrintLayout(private val pageWidth: Double, private val l
                     staff.rows.any { y -> abs((box.bottom + box.top) / 2 - y) <= g * 0.22 }
             }
             if (digits.size < 4) return@any false
-            // Browser prints use the same stem lane below all six strings, independent of fret position.
+            // Browser prints use the same stem lane below the strings, independent of fret position.
             lines.asSequence().filter { line ->
                 val x = line.from.x * scale
                 val top = minOf(line.from.y, line.to.y) * scale
@@ -56,26 +56,35 @@ internal class PdfRasterPrintLayout(private val pageWidth: Double, private val l
         for ((top, bottom) in frames) {
             checkCancelled()
             if (aligned.any { top <= it.bottom && bottom >= it.top }) continue
-            val gap = (bottom - top) / 5.0
-            val rows = (0..5).map { (top + gap * it).roundToInt() }
-            val margin = ceil(gap * 0.19).toInt()
-            val fragments = rows.map { y -> (y - margin..y + margin).flatMap { paintedRows[it].orEmpty() } }
-            val extents = fragments.mapNotNull { strokes ->
-                val left = strokes.minOfOrNull { it.start } ?: return@mapNotNull null
-                val right = strokes.maxOf { it.endInclusive }
-                (left..right).takeIf { right - left >= imageWidth * 0.26 }
-            }
-            if (extents.size < 4) continue
-            val left = extents.map { it.start }.sorted()[extents.size / 2].roundToInt()
-            val right = extents.map { it.endInclusive }.sorted()[extents.size / 2].roundToInt()
-            val coverage = fragments.map { coveredWidth(it, left, right) / (right - left) }
-            if (coverage.any { it < 0.035 } || coverage.count { it >= 0.72 } < 4) continue
-            val staff = align(RasterTabStaff(rows, listOf(left, right)), imageWidth) ?: continue
+            // A frame spans the actual outer strings. Try longer grids first so a
+            // broken guitar string cannot turn the system into a bass part.
+            val staff = (6 downTo 4).firstNotNullOfOrNull { count ->
+                recoverFrame(top, bottom, count, paintedRows, imageWidth)
+            } ?: continue
             recovered.removeAll { top <= it.bottom && bottom >= it.top }
             recovered.add(staff)
             aligned.add(staff)
         }
         return recovered.sortedBy { it.top }
+    }
+
+    private fun recoverFrame(top: Int, bottom: Int, count: Int,
+                             paintedRows: Map<Int, List<ClosedFloatingPointRange<Double>>>, imageWidth: Int): RasterTabStaff? {
+        val gap = (bottom - top).toDouble() / (count - 1)
+        val rows = List(count) { (top + gap * it).roundToInt() }
+        val margin = ceil(gap * 0.19).toInt()
+        val fragments = rows.map { y -> (y - margin..y + margin).flatMap { paintedRows[it].orEmpty() } }
+        val extents = fragments.mapNotNull { strokes ->
+            val left = strokes.minOfOrNull { it.start } ?: return@mapNotNull null
+            val right = strokes.maxOf { it.endInclusive }
+            (left..right).takeIf { right - left >= imageWidth * 0.26 }
+        }
+        if (extents.size < minOf(4, count - 1)) return null
+        val left = extents.map { it.start }.sorted()[extents.size / 2].roundToInt()
+        val right = extents.map { it.endInclusive }.sorted()[extents.size / 2].roundToInt()
+        val coverage = fragments.map { coveredWidth(it, left, right) / (right - left) }
+        if (coverage.any { it < 0.035 } || coverage.count { it >= 0.72 } < minOf(4, count - 1)) return null
+        return align(RasterTabStaff(rows, listOf(left, right)), imageWidth)
     }
 
     private fun coveredWidth(strokes: List<ClosedFloatingPointRange<Double>>, left: Int, right: Int): Double {
@@ -124,7 +133,7 @@ internal class PdfRasterPrintLayout(private val pageWidth: Double, private val l
                         abs(maxOf(line.from.x, line.to.x) * scale - x) <= margin &&
                         abs(line.to.x - line.from.x) * scale >= staff.gap * 2
                 }
-            } >= 4
+            } >= minOf(4, staff.rows.size - 1)
         }
         val end = confirmedEnd ?: edges.lastOrNull { abs(it - right) <= margin } ?: return null
         val start = edges.first().takeIf { abs(it - left) <= margin } ?: left
@@ -142,7 +151,7 @@ internal object PdfRasterLayout {
         val grids = ArrayList<Grid>()
         val minGap = (image.width * 0.0055).coerceAtLeast(7.0)
         val maxGap = (image.width * 0.045).coerceAtMost(110.0)
-        val patterns = if (recoverFaintStrings) listOf(5, 4) else listOf(5)
+        val patterns = 5 downTo 3
         for ((i, top) in peaks.withIndex()) {
             for (j in i + 1 until peaks.size) {
                 val gap = peaks[j] - top
@@ -156,10 +165,11 @@ internal object PdfRasterLayout {
                         val errors = rows.mapIndexed { row, y -> abs(y - top - step * row) }
                         if (rows.distinct().size != intervals + 1 || errors.any { it > maxOf(1.75, step * 0.1) }) continue
                         val strength = rows.sumOf { contrast[it] / image.width } - errors.sum() * 0.15
-                        if (intervals == 5) {
-                            if (hasExtraLine(rows, step, peaks)) continue
-                            grids.add(Grid(rows, strength))
-                        } else {
+                        if (hasExtraLine(rows, step, peaks)) continue
+                        // Don't sample every other string or bridge unrelated systems.
+                        if (intervals < 5 && peaks.any { p -> p in top..last && rows.none { abs(p - it) < step * 0.20 } }) continue
+                        grids.add(Grid(rows, strength))
+                        if (intervals == 4 && recoverFaintStrings) {
                             val ends = listOf((top - step).roundToInt(), (last + step).roundToInt())
                             for ((endIndex, expected) in ends.withIndex()) {
                                 val y = (expected - 1..expected + 1).filter { it in 0 until image.height }
@@ -174,15 +184,45 @@ internal object PdfRasterLayout {
             }
         }
         val accepted = ArrayList<RasterTabStaff>()
-        for (grid in grids.sortedWith(compareBy<Grid> { it.inferred }.thenByDescending { it.strength })) {
+        for (grid in grids.sortedWith(compareByDescending<Grid> { it.rows.size }.thenBy { it.inferred }.thenByDescending { it.strength })) {
             if (accepted.any { it.top <= grid.rows.last() && grid.rows.first() <= it.bottom }) continue
-            val edges = edges(image, grid.rows, recoverFaintStrings) ?: continue
+            val edges = edges(image, grid.rows, recoverFaintStrings || grid.rows.size < 6) ?: continue
             val staff = RasterTabStaff(grid.rows, edges)
             // An ordinary five-line staff must never qualify as a six-line TAB system.
             if (grid.inferred && !listOf(edges.first(), edges.last()).all { fullHeightEdge(image, staff, it) }) continue
+            if (staff.rows.size == 5 && !hasTabGaps(image, staff)) continue
             accepted.add(staff)
         }
         return accepted.sortedBy { it.top }
+    }
+
+    // Unlike noteheads on a conventional stave, fret numbers interrupt the
+    // line on both sides. Look for a digit-sized island between two gaps.
+    fun hasTabGaps(image: PdfRasterImage, staff: RasterTabStaff): Boolean {
+        val g = staff.gap
+        val margin = (g * 0.09).roundToInt().coerceAtLeast(1)
+        for (row in staff.rows) {
+            var end = staff.edges.first()
+            var before = 0
+            var start = end
+            var ink = true
+            for (x in staff.edges.first()..staff.edges.last()) {
+                val dark = (row - margin..row + margin).any { image[x, it] >= 75 }
+                if (ink == dark) continue
+                if (dark) {
+                    val width = end - start
+                    if (before >= margin && x - end >= margin && width / g in 0.07..1.35 &&
+                        listOf(-1, 1).all { side ->
+                            val y = row + (side * g * 0.23).roundToInt()
+                            (start - margin..end + margin).any { image[it, y] >= 75 }
+                        }) return true
+                    before = x - end
+                    start = x
+                } else end = x
+                ink = dark
+            }
+        }
+        return false
     }
 
     private fun hasExtraLine(rows: List<Int>, gap: Double, peaks: List<Int>): Boolean =
@@ -209,7 +249,7 @@ internal object PdfRasterLayout {
     private fun edges(image: PdfRasterImage, grid: List<Int>, verifyInterior: Boolean): List<Int>? {
         val top = grid.first()
         val bottom = grid.last()
-        val gap = (bottom - top) / 5.0
+        val gap = (bottom - top).toDouble() / grid.lastIndex
         val offLine = (top + 2 until bottom - 1).filter { y -> grid.none { abs(y - it) <= 1 } }
         if (offLine.size < 15) return null
         val thirds = offLine.chunked((offLine.size + 2) / 3)

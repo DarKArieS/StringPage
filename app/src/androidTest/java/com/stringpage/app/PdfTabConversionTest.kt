@@ -58,6 +58,39 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PdfTabConversionTest {
+    @Test fun vectorBassPreservesOpenPitchesAndOuterStrings() {
+        for (strings in 4..6) {
+            val bottom = 100 + 6 * (strings - 1)
+            val pdf = wrapPdf(buildString {
+                append("1 0 0 -1 0 400 cm\n")
+                append(drawText("A", "7", "28", "35", "Electric Bass"))
+                append(drawText("A", "7", "28", "45", if (strings == 4) "D1 A1 D2 G2" else "Standard tuning"))
+                for (y in 100..bottom step 6) append("28 $y m 370 $y l S\n")
+                for (x in listOf(28, 370)) append("$x 100 m $x $bottom l S\n")
+                append(drawText("G", "17", "31", ((100 + bottom) / 2).toString(), if (strings == 4) "\ue06e" else "\ue06d"))
+                append(drawText("G", "17", "42", (bottom - 9).toString(), "\ue084"))
+                append(drawText("G", "17", "42", (bottom - 1).toString(), "\ue084"))
+                for (i in 0..3) {
+                    val x = 80 + 60 * i
+                    append(drawText("A", "6.6", (x - 2).toString(), if (i == 0) "102.2" else (bottom + 2.2).toString(), i.toString()))
+                    append("$x ${bottom + 3} m $x ${bottom + 20} l S\n")
+                }
+            })
+            val result = PdfTabRecognition.read(VectorPdf(pdf), 1)
+            assertEquals(strings, result.tracks.single().strings)
+            assertTrue(result.bars.toString(), result.bars.single().issues.isEmpty())
+            val track = load(PdfTabGp.encodeTracks("Bass", 90, result.tracks)).tracks[0]
+            assertEquals(33.0, track.playbackInfo.program, 0.0)
+            val staff = track.staves[0]
+            assertEquals(if (strings == 6) 48.0 else 43.0, staff.tuning[0], 0.0)
+            assertEquals(if (strings == 4) 26.0 else 23.0, staff.tuning[strings - 1], 0.0)
+            assertEquals(alphaTab.model.Clef.F4, staff.bars[0].clef)
+            val beats = staff.bars[0].voices[0].beats
+            assertEquals(strings.toDouble(), beats[0].notes[0].string, 0.0)
+            assertEquals(1.0, beats[3].notes[0].string, 0.0)
+        }
+    }
+
     @Test fun vectorScoreExportsAsPlayableGp() {
         val recognized = PdfTabRecognition.read(VectorPdf(examplePdf()), 1)
         assertEquals(120, recognized.bpm)
@@ -330,7 +363,7 @@ class PdfTabConversionTest {
             }
             assertTrue(ready)
             instrument.runOnMainSync { player.findViewById<Button>(R.id.more_actions).performClick() }
-            tapDialogControl("导出")
+            tapDialogControl("导出", scrollMenu = true)
             tapDialogControl("导出 GP 兼容副本")
             tapDialogControl("选择保存位置")
             val saveDeadline = SystemClock.uptimeMillis() + 8_000
@@ -348,6 +381,35 @@ class PdfTabConversionTest {
             if (previous != null) store.write(previous) else store.delete()
             resolver.delete(destination, null, null)
             preview.delete()
+        }
+    }
+
+    @Test fun switchingToSixStringBassSavesLowBAndBassVoice() = withPdfEditor(examplePdf()) { activity ->
+        tapControl(activity, "调弦")
+        tapDialogControl("标准贝斯")
+        tapDialogControl("确定")
+        waitForText(activity, "6 弦贝斯 · 调弦")
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        val resolver = activity.contentResolver
+        val output = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "stringpage-bass-test.gp")
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+        }))
+        val filter = IntentFilter(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            addDataType("application/octet-stream")
+        }
+        val monitor = instrument.addMonitor(filter,
+            Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(output)), true)
+        try {
+            tapSave(activity)
+            waitForText(activity, "GP 文件已保存")
+            val track = load(checkNotNull(resolver.openInputStream(output)).use { it.readBytes() }).tracks[0]
+            assertEquals(33.0, track.playbackInfo.program, 0.0)
+            assertEquals(23.0, track.staves[0].tuning[5], 0.0)
+        } finally {
+            instrument.removeMonitor(monitor)
+            resolver.delete(output, null, null)
         }
     }
 
@@ -426,11 +488,13 @@ class PdfTabConversionTest {
         assertTrue("PDF conversion button could not be clicked: $value", clicked)
     }
 
-    private fun tapDialogControl(value: String, prefix: Boolean = false) {
+    private fun tapDialogControl(value: String, prefix: Boolean = false, scrollMenu: Boolean = false) {
         val instrument = InstrumentationRegistry.getInstrumentation()
         val deadline = SystemClock.uptimeMillis() + 5_000
+        var scrolled = false
         while (SystemClock.uptimeMillis() < deadline) {
-            val node = instrument.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(value)
+            val root = instrument.uiAutomation.rootInActiveWindow
+            val node = root?.findAccessibilityNodeInfosByText(value)
                 ?.firstOrNull { candidate ->
                     candidate.isVisibleToUser && listOf(candidate.text, candidate.contentDescription).any { label ->
                         label == value || prefix && label?.startsWith(value) == true
@@ -440,6 +504,13 @@ class PdfTabConversionTest {
                 val rect = Rect().also(node::getBoundsInScreen)
                 tapAt(rect.exactCenterX(), rect.exactCenterY())
                 return
+            }
+            // The file section can be below the fold on landscape tablets.
+            if (scrollMenu && !scrolled && root != null) {
+                var parent = root.findAccessibilityNodeInfosByText("播放与练习").firstOrNull()
+                while (parent != null && !parent.isScrollable) parent = parent.parent
+                scrolled = parent?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true
+                if (scrolled) SystemClock.sleep(350)
             }
             SystemClock.sleep(40)
         }

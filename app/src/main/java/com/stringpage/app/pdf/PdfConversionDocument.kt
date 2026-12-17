@@ -9,16 +9,17 @@ import android.os.ParcelFileDescriptor
 import java.io.File
 
 /** The same import session serves preview, paging and whole-document export. */
-internal class PdfConversionDocument(private val file: File, bytes: ByteArray, assets: AssetManager) {
+internal class PdfConversionDocument(private val file: File, bytes: ByteArray, assets: AssetManager,
+                                     private val fileLabel: String = file.nameWithoutExtension) {
     val pageCount = withRenderer { it.pageCount }.also {
         pdfRequire(it in 1..200, "请选择 1 到 200 页的 PDF 文件。")
     }
     private val graphics = try { VectorPdf(bytes) }
     catch (error: InterruptedException) { throw error }
     catch (_: Exception) { null }
-    private var printed = try { graphics?.title()?.contains("Songsterr Tabs with Rhythm", ignoreCase = true) == true }
-    catch (_: PdfConversionException) { false }
-    private val vector by lazy { graphics?.let { PdfTabRecognition.Document(it) } }
+    private val title = try { graphics?.title().orEmpty() } catch (_: PdfConversionException) { "" }
+    private var printed = title.contains("Songsterr Tabs with Rhythm", ignoreCase = true)
+    private val vector by lazy { graphics?.let { PdfTabRecognition.Document(it, documentLabel = "$fileLabel $title") } }
     private val raster by lazy { PdfRasterTab(AndroidRasterGlyphs.load(assets)) }
     private val pages = ArrayList<Result<PdfTabResult>>()
     private val uprightRotation = IntArray(pageCount)
@@ -91,6 +92,16 @@ internal class PdfConversionDocument(private val file: File, bytes: ByteArray, a
         if (hints?.confirmed == true) printed = true
         meter = signature
         rasterTempo = result.bpm ?: rasterTempo
+        val track = result.tracks.single()
+        if (track.strings == 6) {
+            val top = geometry?.lines?.minOfOrNull { it.from.y } ?: 0.0
+            val heading = geometry?.text?.filter { span -> span.y < top }
+                ?.joinToString(" ") { it.text }.orEmpty()
+            if (PdfTabTuning.isBass(6, null, "$fileLabel $title $heading") ||
+                pages.lastOrNull()?.getOrNull()?.tracks?.singleOrNull()?.let { it.strings == 6 && it.isBass } == true) {
+                result = result.copy(tracks = listOf(track.withTuning(PdfTabTuning.standard(6, true))))
+            }
+        }
         return result.copy(bpm = rasterTempo)
     }
 

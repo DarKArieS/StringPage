@@ -202,7 +202,45 @@ class PdfScannedTabTest {
         assertFalse(unrelatedLines.matches(listOf(staff), 400))
     }
 
-    @Test fun readsImageOnlyPdfAndWritesPlayableFrettedNotes() {
+    @Test fun readsImageOnlyPdfAndWritesPlayableFrettedNotes() = roundTripScan(6, false)
+    @Test fun readsFourStringBassScan() = roundTripScan(4, true)
+    @Test fun readsFiveStringBassScan() = roundTripScan(5, true)
+    @Test fun readsSixStringBassScanFromLabel() = roundTripScan(6, true)
+
+    @Test fun bassPrintRecoveryUsesActualStringCount() {
+        for (count in 4..6) {
+            val rows = List(count) { 80 + it * 20 }
+            val edges = listOf(60, 300, 510)
+            val strokes = rows.map { PdfLine(PdfPoint(60.0, it.toDouble()), PdfPoint(510.0, it.toDouble())) } +
+                edges.map { PdfLine(PdfPoint(it.toDouble(), 80.0), PdfPoint(it.toDouble(), rows.last().toDouble())) }
+            val recovered = PdfRasterPrintLayout(600.0, strokes).recoverStaves(emptyList(), 600)
+            assertEquals(listOf(RasterTabStaff(rows, edges)), recovered)
+        }
+    }
+
+    @Test fun ordinaryNotationAboveBassDoesNotCountAsAnotherTab() {
+        val page = Bitmap.createBitmap(760, 500, Bitmap.Config.ARGB_8888)
+        try {
+            page.eraseColor(Color.WHITE)
+            val canvas = Canvas(page)
+            val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2f }
+            for ((top, count) in listOf(100 to 5, 300 to 4)) {
+                for (row in 0 until count) {
+                    val y = top + 24f * row
+                    canvas.drawLine(50f, y, 710f, y, pen)
+                }
+                for (x in listOf(50f, 390f, 710f)) canvas.drawLine(x, top.toFloat(), x, top + 24f * (count - 1), pen)
+            }
+            for (x in listOf(180f, 280f, 465f, 570f)) {
+                canvas.drawOval(x - 14f, 136f, x + 14f, 160f, pen)
+                canvas.drawLine(x + 13f, 148f, x + 13f, 78f, pen)
+            }
+            val staves = PdfRasterLayout.staves(AndroidRasterGlyphs.bitmapToInk(page), recoverFaintStrings = true)
+            assertEquals(listOf(4), staves.map { it.rows.size })
+        } finally { page.recycle() }
+    }
+
+    private fun roundTripScan(strings: Int, bass: Boolean) {
         val picture = Bitmap.createBitmap(850, 920, Bitmap.Config.ARGB_8888)
         val file = File.createTempFile("scanned-tab-fixture-", ".pdf", context.cacheDir)
         try {
@@ -211,15 +249,15 @@ class PdfScannedTabTest {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; strokeWidth = 1.7f }
             val staffTop = 198f
             val space = 24f
-            val bottom = staffTop + space * 5
-            for (line in 0..5) {
+            val bottom = staffTop + space * (strings - 1)
+            for (line in 0 until strings) {
                 val y = staffTop + line * space
                 canvas.drawLine(72f, y, 776f, y, paint)
             }
             for (x in listOf(72f, 405f, 776f)) canvas.drawLine(x, staffTop, x, bottom, paint)
             paint.typeface = Typeface.createFromAsset(context.assets, "Bravura.otf")
             paint.textSize = space * 2.667f
-            canvas.drawText("\ue06d", 82f, staffTop + space * 2.5f, paint)
+            canvas.drawText(if (strings == 4) "\ue06e" else "\ue06d", 82f, (staffTop + bottom) / 2, paint)
             canvas.drawText("\ue4e3", 249f, staffTop + space + 1, paint)
             paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             paint.textSize = space * 1.1f
@@ -240,17 +278,23 @@ class PdfScannedTabTest {
                 pdf.finishPage(page)
                 file.outputStream().use(pdf::writeTo)
             } finally { pdf.close() }
-            val result = PdfConversionDocument(file, file.readBytes(), context.assets).read(1)
+            val label = if (bass && strings == 6) "Demo - Bass TAB" else "Demo"
+            val result = PdfConversionDocument(file, file.readBytes(), context.assets, label).read(1)
             assertTrue(result.scanned)
             assertTrue(result.meterNeedsConfirmation)
             val track = result.tracks.single()
             assertEquals(2, track.bars.size)
             assertTrue(track.bars.all { it.meter == PdfMeter(4, 4) })
             assertTrue(track.bars.toString(), track.bars.all { it.issues.isEmpty() })
-            val output = PdfTabGp.encodeTracks("Scanned TAB", 118, listOf(track.copy(tuning = PdfTabTuning.standard(6))))
+            assertEquals(strings, track.strings)
+            assertEquals(bass, track.isBass)
+            val output = PdfTabGp.encodeTracks("Scanned TAB", 118, listOf(if (bass) track else track.copy(tuning = PdfTabTuning.standard(6))))
             val score = ScoreLoader.loadScoreFromBytes(Uint8Array(output.asUByteArray()), Settings())
             assertEquals(118.0, score.tempo, 0.0)
             val staff = score.tracks[0].staves[0]
+            assertEquals(if (bass) 33.0 else 24.0, score.tracks[0].playbackInfo.program, 0.0)
+            assertEquals(strings.toDouble(), staff.tuning.length, 0.0)
+            assertEquals(if (!bass) 40.0 else if (strings == 4) 28.0 else 23.0, staff.tuning[strings - 1], 0.0)
             assertTrue(staff.bars[0].voices[0].beats[0].isFullBarRest)
             val notes = staff.bars[1].voices[0].beats.asSequence().map { it.notes[0] }.toList()
             assertEquals(listOf(0.0, 3.0, 0.0, 12.0), notes.map { it.fret })

@@ -22,7 +22,7 @@ internal object PdfTabLayout {
 
     fun systems(geometry: PdfGeometry): List<List<PdfTabStaff>> {
         val marks = geometry.text.filter { it.text in PdfGeometry.TAB_CLEFS }.sortedBy { it.y }
-        pdfRequire(marks.isNotEmpty(), "没有找到可识别的 Guitar Pro 电子六线谱。")
+        pdfRequire(marks.isNotEmpty(), "没有找到可识别的 Guitar Pro 吉他或贝斯 TAB 谱。")
         val rows = geometry.lines.asSequence().filter {
             abs(it.from.y - it.to.y) < 0.05 && abs(it.from.x - it.to.x) > 18
         }.map { round(it.from.y * 100) / 100 }.distinct().sorted().toList()
@@ -38,8 +38,7 @@ internal object PdfTabLayout {
         return grouped.values.map { members ->
             val staves = members.map { mark ->
                 val nearby = rows.filter { abs(it - mark.y) <= 50 }
-                val counts = if (mark.text == "\ue06e") 4..5 else 5..9
-                val tab = counts.flatMap { count -> regular(nearby, count) }
+                val tab = (4..9).flatMap { count -> regular(nearby, count) }
                     .filter { abs(it.center - mark.y) < it.gap * 0.3 }
                     .maxByOrNull { it.rows.size }
                     ?: throw PdfConversionException("无法确定 TAB 标记对应的弦线。")
@@ -90,7 +89,7 @@ internal object PdfTabLayout {
             if (edges.isNotEmpty() && x - edges.last() < gap / 2) edges[edges.lastIndex] = x
             else edges.add(x)
         }
-        pdfRequire(edges.size > 1 && abs(edges.first() - mark.x) < gap * 2.2, "无法确定六线谱的小节边界。")
+        pdfRequire(edges.size > 1 && abs(edges.first() - mark.x) < gap * 2.2, "无法确定 TAB 谱的小节边界。")
         return edges
     }
 

@@ -10,11 +10,21 @@ internal data class PdfTabResult(
     val scanned: Boolean = false
 ) {
     val bars get() = tracks.first().bars
-    val standardTuning get() = tracks.first().tuning == PdfTabTuning.standard(6)
+    val standardTuning get() = tracks.first().let { it.tuning == it.standardPitches }
     val meterNeedsConfirmation get() = bars.any { it.provisionalMeter }
 }
 
-internal data class PdfTabTrack(val name: String, val strings: Int, val tuning: List<Int>?, val bars: List<PdfTabBar>)
+internal data class PdfTabTrack(val name: String, val strings: Int, val tuning: List<Int>?, val bars: List<PdfTabBar>) {
+    val isBass get() = PdfTabTuning.isBass(strings, tuning, name)
+    val standardPitches get() = PdfTabTuning.standard(strings, isBass)
+
+    fun withTuning(pitches: List<Int>?): PdfTabTrack {
+        if (pitches == null || pitches.size != strings) return this
+        val updated = copy(tuning = pitches)
+        if (isBass == updated.isBass || name !in setOf("吉他", "贝斯", "扫描吉他谱", "扫描贝斯谱")) return updated
+        return updated.copy(name = if (updated.isBass) "贝斯" else "吉他")
+    }
+}
 
 internal data class PdfTabBar(
     val number: Int,
@@ -71,7 +81,8 @@ internal object PdfTabRecognition {
 
     fun read(document: VectorPdf, page: Int): PdfTabResult = Document(document).read(page)
 
-    class Document(private val pdf: VectorPdf, private var firstPageGeometry: PdfGeometry? = null) {
+    class Document(private val pdf: VectorPdf, private var firstPageGeometry: PdfGeometry? = null,
+                   private val documentLabel: String = "") {
         private val pages = ArrayList<Result<PdfTabResult>>()
         private var terminalMeter: PdfMeter? = null
         private var nextBar = 1
@@ -99,7 +110,7 @@ internal object PdfTabRecognition {
             val systems = PdfTabLayout.systems(geometry)
             val first = systems.first()
             val previousPage = pages.lastOrNull()?.getOrNull()
-            val trackDetails = previousPage?.tracks ?: PdfTabTuning.read(geometry, first)
+            val trackDetails = previousPage?.tracks ?: PdfTabTuning.read(geometry, first, documentLabel)
             pdfRequire(systems.all { system -> system.map { it.tab.rows.size } == trackDetails.map { it.strings } },
                 "PDF 的声部数量或弦数在页面中改变，无法对齐整首谱。")
             val firstTop = first.first().let { it.notation?.top ?: it.tab.top }

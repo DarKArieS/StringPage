@@ -34,8 +34,12 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
         val detected = PdfRasterLayout.staves(straight, recoverFaintStrings = print == null)
         val reconstructed = print?.recoverStaves(detected, straight.width).orEmpty()
         val layout = print?.takeIf { it.matches(reconstructed, straight.width) }
-        val systems = if (layout == null) detected else reconstructed
-        pdfRequire(systems.isNotEmpty(), "这一页没有找到成组的六根弦线。请选用清晰、平直的六线谱扫描件。")
+        val systems = if (layout == null) detected else reconstructed.filter {
+            it.rows.size != 5 || PdfRasterLayout.hasTabGaps(straight, it)
+        }
+        pdfRequire(systems.isNotEmpty(), "未找到带品位的 TAB 谱。请选择清晰、平直的四弦、五弦贝斯谱或六弦谱。")
+        val strings = systems.first().rows.size
+        pdfRequire(systems.all { it.rows.size == strings }, "扫描页含有不同弦数的谱表，请分声部转换。")
         val strips = systems.mapIndexed { index, original ->
             val aligned = layout?.align(original, straight.width)
             val staff = aligned ?: original
@@ -63,8 +67,10 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
             ?.let { MeterResult(it, false, printedStyle = printedMeter != null && bpm != null) }
             ?: MeterResult(PdfMeter(4, 4), true)
         val samples = PdfPageFretSamples()
+        val track = if (strings <= 5) PdfTabTrack("扫描贝斯谱", strings, PdfTabTuning.standard(strings), emptyList())
+            else PdfTabTrack("扫描吉他谱", strings, null, emptyList())
         fun result(bars: List<PdfTabBar>) =
-            PdfTabResult(bpm, listOf(PdfTabTrack("扫描吉他谱", 6, null, bars)), source.width.toDouble(), true)
+            PdfTabResult(bpm, listOf(track.copy(bars = bars)), source.width.toDouble(), true)
         val firstPass = result(readBars(strips, page, start, inherited, meter, printedMeter, preceding, samples))
         val canReuse = samples.finishLearning() && firstPass.bars.any { bar ->
             bar.issues.any { it.endsWith("弦品位需确认") }
@@ -131,11 +137,11 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
         val searchEnd = if (strip.outlined) staff.edges[1] else staff.edges.last()
         val right = minOf(searchEnd - 1, staff.edges.first() + (g * 4.65).roundToInt())
         if (right <= left) return null
-        val middle = (staff.top + g * 2.5).roundToInt()
+        val middle = (staff.top + staff.bottom) / 2
         fun number(top: Int, bottom: Int): Pair<Int, Int>? {
             val patch = strip.cleaned(RasterBox(left, top, right, bottom))
             val bounds = patch.bounds() ?: return null
-            if (bounds.height / g !in 1.50..2.50) return null
+            if (bounds.height / g !in minOf(1.50, staff.rows.lastIndex * 0.30)..2.50) return null
             if ((bounds.left - staff.edges.first()) / g !in 0.6..3.6 || bounds.width / g !in 0.55..1.64) return null
             return printDigit(patch, bounds.height / g)?.let { it to bounds.right }
         }
@@ -230,8 +236,8 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
         val gap = staff.gap
         val left = staff.edges.first()
         val digits = ArrayList<Int>()
-        for (baseline in listOf(1.83, 3.17)) {
-            val y = staff.top + baseline * gap
+        for (offset in listOf(-0.67, 0.67)) {
+            val y = (staff.top + staff.bottom) / 2.0 + offset * gap
             val region = RasterBox((left + gap * 1.75).roundToInt(), (y - gap * 0.67).roundToInt(),
                 (left + gap * 3.64).roundToInt(), (y + gap * 0.67).roundToInt() + 1)
             val patch = strip.cleaned(region)
@@ -284,7 +290,7 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
             val patch = field.crop(group) ?: return@mapNotNull null
             val box = patch.bounds() ?: return@mapNotNull null
             val outsideStrings = box.bottom < strip.staff.top - g * 0.10
-            val boundaryStroke = box.height > 4.2 * g && box.width < 0.67 * g &&
+            val boundaryStroke = box.height > (strip.staff.rows.lastIndex - 0.8) * g && box.width < 0.67 * g &&
                 (box.left - left < g * 0.72 || right - box.right < g * 0.72)
             patch.takeUnless { outsideStrings || boundaryStroke || box.height < 0.22 * g || box.width < 0.08 * g }
         }

@@ -62,7 +62,7 @@ class PdfConvertActivity : AppCompatActivity() {
     private var pendingSave: File? = null
     private var saveLocation: SaveLocation? = null
     private var busy = false
-    private var message = "选择电子吉他谱或清晰的六线谱扫描 PDF。"
+    private var message = "选择吉他或贝斯 TAB 谱 PDF，支持四弦、五弦和六弦扫描谱。"
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
@@ -164,7 +164,7 @@ class PdfConvertActivity : AppCompatActivity() {
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         catch (_: SecurityException) { /* Access may be temporary for files shared by another app. */ }
         runTask("正在读取 PDF…", {
-            val label = GpDocumentReader(this).name(uri).substringBeforeLast('.').trim().take(90).ifEmpty { "六线谱" }
+            val label = GpDocumentReader(this).name(uri).substringBeforeLast('.').trim().take(90).ifEmpty { "TAB 谱" }
             val bytes = contentResolver.openInputStream(uri)?.use { stream ->
                 val output = ByteArrayOutputStream()
                 val buffer = ByteArray(32 * 1024)
@@ -180,7 +180,7 @@ class PdfConvertActivity : AppCompatActivity() {
             val file = File.createTempFile("pdf-source-", ".pdf", cacheDir)
             try {
                 file.writeBytes(bytes)
-                val model = PdfConversionDocument(file, bytes, assets)
+                val model = PdfConversionDocument(file, bytes, assets, label)
                 val id = PdfReviewDrafts.id(bytes)
                 val draft = reviewDrafts.load(id)
                 val index = ((if (savedRange == null) draft?.page else null) ?: requestedPage).coerceIn(1, model.pageCount)
@@ -314,8 +314,7 @@ class PdfConvertActivity : AppCompatActivity() {
         val available = availableTracks()
         val selectedIndices = selectedTracks?.filter { it in available.indices }?.takeIf { it.isNotEmpty() }
         return available.mapIndexedNotNull { index, track ->
-            if (selectedIndices?.contains(index) == false) null else index to track.copy(
-                tuning = tuningOverrides[index]?.takeIf { it.size == track.strings } ?: track.tuning,
+            if (selectedIndices?.contains(index) == false) null else index to track.withTuning(tuningOverrides[index]).copy(
                 bars = track.bars.map { bar -> correctedBar(index, track.strings, bar) })
         }
     }
@@ -400,7 +399,9 @@ class PdfConvertActivity : AppCompatActivity() {
         if (!busy && (needsTuning || needsMeter || bpm == null)) {
             controls.addView(suggestSettings(data, entries, bars, bpm, needsMeter))
         }
-        instruments.addView(button(if (needsTuning) "设置调弦" else "调弦") { chooseTuning(available) },
+        val tuningLabel = tracks.singleOrNull()?.takeIf { it.isBass }?.let { "${it.strings} 弦贝斯 · 调弦" }
+            ?: if (needsTuning) "设置调弦" else "调弦"
+        instruments.addView(button(tuningLabel) { chooseTuning(available) },
             LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         controls.addView(instruments)
         val configuration = row()
@@ -470,7 +471,7 @@ class PdfConvertActivity : AppCompatActivity() {
         addView(label(suggestions.joinToString(" · "), 13f, AppUi.muted))
         addView(button("应用建议设置") {
             if (bpm == null) tempo = 100
-            for ((index, track) in untuned) tuningOverrides[index] = PdfTabTuning.standard(track.strings)
+            for ((index, track) in untuned) tuningOverrides[index] = track.standardPitches
             if (suggestedMeter != null) meterOverride = suggestedMeter
             showPage(data, selected)
         })
@@ -484,7 +485,7 @@ class PdfConvertActivity : AppCompatActivity() {
     private fun exportProblems(data: PageData, tracks: List<PdfTabTrack>, bars: List<PdfTabBar>,
                                bpm: Int?, needsMeter: Boolean): List<String> {
         if (bars.isEmpty()) return listOf(data.error ?: if (availableTracks().isEmpty()) {
-            "当前页没有识别到可导出的小节。请换一页，或选择清晰的六线谱 PDF。"
+            "当前页没有识别到可导出的小节。请换一页，或选择清晰的吉他或贝斯 TAB 谱 PDF。"
         } else "请选择包含可导出小节的声部。")
         return buildList {
             if (bpm == null) add("缺少速度。请点击「设置速度」输入原谱的 BPM。")
@@ -639,8 +640,8 @@ class PdfConvertActivity : AppCompatActivity() {
             addView(batch)
             addView(confirmed)
             addView(button("高级文本编辑") { advanced.visibility = if (advanced.visibility == View.VISIBLE) View.GONE else View.VISIBLE })
-            advanced.addView(label("每行填写时值与弦号-品位。和弦 4 1-3 2-0，休止符 8 R。\n8. 6-3m 表示附点八分音符加闷音。推弦 ^1 表示一个半音，^0>2>0 表示推两个半音后释放。指法末尾加 ~ 表示与上一个同弦同品音延续。时值加 t 表示三连音，加 g 表示拍前装饰音。", 13f))
-            advanced.addView(label("泛音加 @类型品位。NH 自然、AH 人工、PH 拨片、TH 点弦、SH 半泛音、FB 反馈。6-5@AH12 表示按第 5 品，触弦位置再高 12 品。@0 清除泛音。", 13f))
+            advanced.addView(label("每行填写时值与弦号-品位。和弦 4 1-3 2-0，休止符 8 R。\n8. ${track.strings}-3m 表示附点八分音符加闷音。推弦 ^1 表示一个半音，^0>2>0 表示推两个半音后释放。指法末尾加 ~ 表示与上一个同弦同品音延续。时值加 t 表示三连音，加 g 表示拍前装饰音。", 13f))
+            advanced.addView(label("泛音加 @类型品位。NH 自然、AH 人工、PH 拨片、TH 点弦、SH 半泛音、FB 反馈。${track.strings}-5@AH12 表示按第 5 品，触弦位置再高 12 品。@0 清除泛音。", 13f))
             advanced.addView(label("快速拨弦在时值后加 r8、r16 或 r32。4r16 表示四分音符内按十六分音符反复拨弦。", 13f))
             advanced.addView(label("颤音杆在时值后加 w 和音高偏移，单位为全音。4w0>-0.5>0 表示降半个全音再回原音。", 13f))
             advanced.addView(field)
@@ -839,7 +840,7 @@ class PdfConvertActivity : AppCompatActivity() {
     }
 
     private fun editTuning(index: Int, track: PdfTabTrack) {
-        val pitches = tuningOverrides[index] ?: track.tuning ?: PdfTabTuning.standard(track.strings)
+        val pitches = tuningOverrides[index]?.takeIf { it.size == track.strings } ?: track.tuning ?: track.standardPitches
         val field = EditText(this).apply {
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -848,6 +849,18 @@ class PdfConvertActivity : AppCompatActivity() {
         val form = column().apply {
             setPadding(dp(24), 0, dp(24), 0)
             addView(label("从第 1 弦到第 ${track.strings} 弦，输入带八度的音名，以空格分隔。", 14f))
+            if (track.strings in 4..6) addView(row().apply {
+                fun preset(title: String, notes: List<Int>) {
+                    addView(button(title) { field.setText(notes.joinToString(" ", transform = PdfTabTuning::name)) },
+                        LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                }
+                preset("标准贝斯", PdfTabTuning.standard(track.strings, true))
+                when (track.strings) {
+                    4 -> preset("降 D", listOf(43, 38, 33, 26))
+                    5 -> preset("高音 C", listOf(48, 43, 38, 33, 28))
+                    6 -> preset("标准吉他", PdfTabTuning.standard(6))
+                }
+            })
             addView(field)
         }
         val dialog = AlertDialog.Builder(this).setTitle("${track.name} · 调弦").setView(form)
@@ -943,7 +956,7 @@ class PdfConvertActivity : AppCompatActivity() {
         val from = bars.indexOfFirst { it.number == bar.number }.coerceAtLeast(0)
         val speed = startTempo(bars, from) ?: 100
         val sampleBar = bar.copy(beats = beats + pdfTrailingRests(beats, bar.meter), issues = emptyList())
-        val sample = track.copy(bars = listOf(sampleBar), tuning = track.tuning ?: PdfTabTuning.standard(track.strings))
+        val sample = track.copy(bars = listOf(sampleBar), tuning = track.tuning ?: track.standardPitches)
         runTask("正在准备第 ${bar.number} 小节试听…", {
             buildPreviewFile("校对试听 · 第 ${bar.number} 小节", speed, listOf(sample))
         }, failure = "这小节的已识别音符暂时无法试听。") { file ->

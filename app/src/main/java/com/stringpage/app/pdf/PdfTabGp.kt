@@ -7,6 +7,7 @@ import alphaTab.model.Automation
 import alphaTab.model.Bar
 import alphaTab.model.Beat
 import alphaTab.model.BendPoint
+import alphaTab.model.Clef
 import alphaTab.model.Duration
 import alphaTab.model.GraceType
 import alphaTab.model.HarmonicType
@@ -59,7 +60,7 @@ internal object PdfTabGp {
         val track = Track().apply {
             name = source.name
             shortName = source.name.take(10)
-            playbackInfo.program = if (source.strings <= 5) 33.0 else 24.0
+            playbackInfo.program = if (source.isBass) 33.0 else 24.0
             val channel = if (index >= 9) index + 1 else index
             playbackInfo.primaryChannel = channel.toDouble()
             playbackInfo.secondaryChannel = channel.toDouble()
@@ -69,12 +70,13 @@ internal object PdfTabGp {
         val staff = track.staves[0].apply {
             val pitches = DoubleList()
             tuning!!.forEach { pitches.push(it.toDouble()) }
-            stringTuning = Tuning("", pitches, tuning == PdfTabTuning.standard(source.strings))
+            stringTuning = Tuning("", pitches, tuning == source.standardPitches)
             showStandardNotation = false
         }
         var previous = emptyMap<Int, Int>()
         for (measure in source.bars) {
             val bar = Bar()
+            if (source.isBass) bar.clef = Clef.F4
             val voice = Voice()
             staff.addBar(bar)
             bar.addVoice(voice)

@@ -1,10 +1,12 @@
 # 弦页 · StringPage
 
-面向 Android 手机和平板的本地 Guitar Pro 读谱、跟练和编辑应用。支持谱面合成播放、GP8 内嵌录音和 PDF 六线谱转换。
+面向 Android 手机和平板的本地 Guitar Pro 读谱、跟练和编辑应用。支持谱面合成播放、GP8 内嵌录音和吉他、贝斯 PDF 转 GP。
 
 An Android Guitar Pro score reader, practice player, and touch editor for phones and tablets.
 
-当前源码版本：**1.39.11** · 最低系统：**Android 8.0 / API 26** · 项目代码：[MIT](LICENSE)
+当前源码版本 **1.39.12** · 最低系统 **Android 8.0 / API 26** · 项目代码 [MIT](LICENSE)
+
+1.39.12 支持将四弦、五弦和六弦[贝斯 TAB 谱转换为 GP](docs/USER_GUIDE.md#pdf-转-gp-校对)，增加贝斯调弦预设，导出时保留贝斯音色。[查看更新说明](docs/RELEASE_1.39.12.md)
 
 1.39.11 加入[沉浸读谱与小节导航](docs/USER_GUIDE.md#沉浸读谱与小节导航)，支持双指缩放、指定每行小节数、多声部同屏和本机文字书签。[查看更新说明](docs/RELEASE_1.39.11.md)
 
@@ -36,11 +38,11 @@ An Android Guitar Pro score reader, practice player, and touch editor for phones
 
 ## 下载与安装
 
-**[直接下载 StringPage 1.39.11 APK](https://github.com/TOGETOGE01/StringPage/releases/download/v1.39.11/StringPage-1.39.11.apk)** · [发布附件](https://github.com/TOGETOGE01/StringPage/releases/tag/v1.39.11) · [所有版本](https://github.com/TOGETOGE01/StringPage/releases)
+**[直接下载 StringPage 1.39.12 APK](https://github.com/TOGETOGE01/StringPage/releases/download/v1.39.12/StringPage-1.39.12.apk)** · [发布附件](https://github.com/TOGETOGE01/StringPage/releases/tag/v1.39.12) · [所有版本](https://github.com/TOGETOGE01/StringPage/releases)
 
 下载 `.apk` 文件到安卓设备安装，最低 Android 8.0。该安装包包含 ARM64、ARMv7、x86 和 x86_64，沿用项目发布签名。Release 页面中的 `Source code` 是源码压缩包，直接安装请选 APK 附件。
 
-SHA-256 为 `1036da9f877b6cc70525613bd41388537571eec572f37589b259318060d62a23`。可下载 [SHA-256 校验文件](https://github.com/TOGETOGE01/StringPage/releases/download/v1.39.11/SHA256-1.39.11.txt)。
+SHA-256 为 `0cad358ccd4f52e932bb48397ee62a7bc141d9e557968f647bd0fb02fb21da78`。可下载 [SHA-256 校验文件](https://github.com/TOGETOGE01/StringPage/releases/download/v1.39.12/SHA256-1.39.12.txt)。
 
 **[下载 Strat-Guitar 电吉他音色库（.gp7bank，52.8 MiB）](https://github.com/TOGETOGE01/StringPage/releases/download/v1.35.0/Strat-Guitar.gp7bank)** · [音色库获取与导入指南](docs/USER_GUIDE.md#音色库管理与单音试听)
 
@@ -58,7 +60,7 @@ SHA-256 为 `1036da9f877b6cc70525613bd41388537571eec572f37589b259318060d62a23`�
 - **按谱合成**：内置 GeneralUser GS SoftSynth 1.44 音色。吉他声部可选跟随原谱、清音、过载和失真，选择随本地乐谱保存。支持声部音量、静音、独奏、节拍器与预备拍。
 - **吉他效果器**：从「更多 → 吉他效果器」选择 34 套内置预设，也可搭配两块可交换顺序的踏板、音箱、箱体、调制、延迟、混响和均衡。首次使用时准备对应声部的干声，此后可在播放中试听。「应用」按谱保存设置，「取消」恢复打开时的设置。
 - **跟练**：点谱设置 A/B 循环、10%–100% 自定义播放速度、逐轮加速练习，以及手机、横竖屏和平板分屏布局。所有播放音源支持跟谱或自定义 BPM，可选节奏细分。
-- **PDF 转 GP**：从“更多 → PDF 转 GP”选择电子吉他谱或清晰的单声部六线谱扫描件。可转换整份 PDF 或指定连续小节，选择声部，校对调弦、时值、指法和技法，试听并保存 `.gp`。电子谱支持传统索引、Flate 压缩索引和对象流、增量保存、原方向缩放及矩形裁切后的嵌套绘图。支持部分五线谱与 TAB 并排的布局、换拍、揉弦、滑音、击弦、勾弦和带指法的装饰音。可识别自然、人工、拨片、点弦、半泛音与反馈泛音，以及标出的触弦位置。推弦支持预推、继续推高、保持、完全或部分释放及延音衔接，时机按谱面估算。可识别带节奏六线谱上的快速拨弦，以及 Guitar Pro 电子谱上可确认的颤音杆降音、抬音、保持和回弹曲线。跨拍颤音杆可能需要对照原谱校对。扫描件支持部分基础指法与节奏，拍号、速度、调弦及复杂技法请对照原谱。
+- **PDF 转 GP**：从“更多 → PDF 转 GP”选择吉他、贝斯电子 TAB 谱或清晰的单声部扫描件。可转换整份 PDF 或指定连续小节，选择声部，校对调弦、时值、指法和技法，试听并保存 `.gp`。电子谱支持传统索引、Flate 压缩索引和对象流、增量保存、原方向缩放及矩形裁切后的嵌套绘图。支持部分五线谱与 TAB 并排的布局、换拍、揉弦、滑音、击弦、勾弦和带指法的装饰音。可识别自然、人工、拨片、点弦、半泛音与反馈泛音，以及标出的触弦位置。推弦支持预推、继续推高、保持、完全或部分释放及延音衔接，时机按谱面估算。可识别带节奏六线谱上的快速拨弦，以及 Guitar Pro 电子谱上可确认的颤音杆降音、抬音、保持和回弹曲线。跨拍颤音杆可能需要对照原谱校对。扫描件支持部分基础指法与节奏，拍号、速度、调弦及复杂技法请对照原谱。
 - **阅读状态**：音源切换保留位置、循环、速度和音量；系统重建界面后恢复声部、谱表、缩放及练习位置，保持暂停。已准备的采样音频需重新准备。
 - **采样播放**：导入用户自行提供的 `.gp7bank`，为乐器声部或鼓组击打音分配采样库。准备完成后支持实时音箱、保持音高的变速与小节循环。
 
