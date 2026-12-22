@@ -239,6 +239,10 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 
 dependencies {
     implementation("net.alphatab:alphaTab:1.8.4")
+    // alphaTab 1.8.4 pulls alphaSkia 3.4.135, whose 64-bit JNI libraries use 4 KB ELF alignment.
+    // 3.5.147 has the same Java API and ships 16 KB-aligned arm64-v8a / x86_64 libraries.
+    runtimeOnly("net.alphatab:alphaSkia:3.5.147")
+    runtimeOnly("net.alphatab:alphaSkia-android:3.5.147")
     implementation("androidx.appcompat:appcompat:1.7.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
