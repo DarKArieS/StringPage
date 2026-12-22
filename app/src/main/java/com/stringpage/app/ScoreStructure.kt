@@ -2,6 +2,7 @@
 
 package com.stringpage.app
 
+import androidx.annotation.StringRes
 import alphaTab.Settings
 import alphaTab.collections.DoubleList
 import alphaTab.model.Automation
@@ -79,27 +80,29 @@ internal object ScoreStructure {
     data class Meter(val beats: Int, val unit: Int) {
         init {
             require(beats in 1..32 && unit in setOf(1, 2, 4, 8, 16, 32, 64)) {
-                "拍数请输入 1–32，分母可用 1、2、4、8、16、32 或 64。"
+                appString(R.string.error_meter_range)
             }
         }
         val ticks get() = beats * (ScoreRhythm.WHOLE_TICKS / unit)
         override fun toString() = "$beats/$unit"
     }
 
-    enum class Instrument(val label: String, val program: Int, val pitches: List<Int>, val clefs: List<Clef> = listOf(Clef.G2)) {
-        STEEL("钢弦木吉他", 25, listOf(64, 59, 55, 50, 45, 40)),
-        NYLON("尼龙弦吉他", 24, STEEL.pitches),
-        ELECTRIC("清音电吉他", 27, STEEL.pitches),
-        BASS("电贝斯", 33, listOf(43, 38, 33, 28), listOf(Clef.F4)),
-        PIANO("钢琴", 0, emptyList(), listOf(Clef.G2, Clef.F4)),
-        VIOLIN("小提琴", 40, emptyList()),
-        CELLO("大提琴", 42, emptyList(), listOf(Clef.F4)),
-        STRINGS("弦乐合奏", 48, emptyList())
+    enum class Instrument(@StringRes private val labelRes: Int, val program: Int, val pitches: List<Int>, val clefs: List<Clef> = listOf(Clef.G2)) {
+        STEEL(R.string.instrument_steel, 25, listOf(64, 59, 55, 50, 45, 40)),
+        NYLON(R.string.instrument_nylon, 24, STEEL.pitches),
+        ELECTRIC(R.string.instrument_electric, 27, STEEL.pitches),
+        BASS(R.string.instrument_bass, 33, listOf(43, 38, 33, 28), listOf(Clef.F4)),
+        PIANO(R.string.instrument_piano, 0, emptyList(), listOf(Clef.G2, Clef.F4)),
+        VIOLIN(R.string.instrument_violin, 40, emptyList()),
+        CELLO(R.string.instrument_cello, 42, emptyList(), listOf(Clef.F4)),
+        STRINGS(R.string.instrument_strings, 48, emptyList());
+
+        val label: String get() = appString(labelRes)
     }
 
     fun newScore(title: String, instrument: Instrument, bpm: Int, settings: Settings, meter: Meter = Meter(4, 4)): Score {
         val score = Score().apply { this.title = title.trim() }
-        require(score.title.isNotEmpty() && score.title.length <= 120) { "曲名请输入 1–120 个字符。" }
+        require(score.title.isNotEmpty() && score.title.length <= 120) { appString(R.string.error_title_length) }
         val bar = MasterBar().apply {
             timeSignatureNumerator = meter.beats.toDouble()
             timeSignatureDenominator = meter.unit.toDouble()
@@ -114,7 +117,7 @@ internal object ScoreStructure {
 
     fun insertBar(score: Score, index: Int, nextBeatId: () -> Double) {
         val count = score.masterBars.length.toInt()
-        require(index in 0..count) { "超出可插入的小节范围。" }
+        require(index in 0..count) { appString(R.string.error_insert_bar_range) }
         val reference = (index - 1).coerceAtLeast(0)
         val previous = score.masterBars[reference]
         val measure = MasterBar().apply {
@@ -148,8 +151,8 @@ internal object ScoreStructure {
 
     fun deleteBar(score: Score, index: Int) {
         val count = score.masterBars.length.toInt()
-        require(count > 1) { "乐谱至少要保留一个小节。" }
-        require(index in 0 until count) { "请选择要删除的小节。" }
+        require(count > 1) { appString(R.string.error_keep_one_bar) }
+        require(index in 0 until count) { appString(R.string.error_choose_bar_delete) }
         val removed = score.masterBars[index]
         val ahead = if (index + 1 < count) score.masterBars[index + 1] else null
         val prior = if (index > 0) score.masterBars[index - 1] else null
@@ -191,7 +194,7 @@ internal object ScoreStructure {
             listOf(track.playbackInfo.primaryChannel.toInt(), track.playbackInfo.secondaryChannel.toInt())
         }.toSet()
         val spare = (0..15).filter { it != 9 && it !in used }
-        require(spare.size >= 2) { "没有足够的 MIDI 通道为新轨道分配独立播放。" }
+        require(spare.size >= 2) { appString(R.string.error_midi_channels) }
         val rests = score.masterBars.map(::restDurations)
         val reference = score.tracks.firstOrNull()?.staves?.firstOrNull()
         val names = score.tracks.toList().map { it.name }.toSet()
@@ -221,15 +224,15 @@ internal object ScoreStructure {
 
     fun deleteTrack(score: Score, index: Int) {
         val count = score.tracks.length.toInt()
-        require(count > 1) { "乐谱至少要保留一条轨道。" }
-        require(index in 0 until count) { "请选择要删除的轨道。" }
+        require(count > 1) { appString(R.string.error_keep_one_track) }
+        require(index in 0 until count) { appString(R.string.error_choose_track_delete) }
         GpRseProperties.removeAuthoredTrack(score, index)
         score.tracks.splice(index.toDouble(), 1.0, emptyList())
     }
 
     fun enableVoice(staff: Staff, bar: Int, voice: Int, nextBeatId: () -> Double): Boolean {
-        require(!staff.isPercussion) { "请选择可编辑的有音高谱表。" }
-        require(voice in 0 until MAX_VOICES && bar in 0 until staff.bars.length.toInt()) { "请选择有效的声部和小节。" }
+        require(!staff.isPercussion) { appString(R.string.error_choose_pitched_staff) }
+        require(voice in 0 until MAX_VOICES && bar in 0 until staff.bars.length.toInt()) { appString(R.string.error_choose_voice_bar) }
         val target = staff.bars[bar]
         if (voice < target.voices.length && !target.voices[voice].isEmpty) return false
         val rests = restDurations(target.masterBar)
@@ -243,7 +246,7 @@ internal object ScoreStructure {
     }
 
     fun setTempo(bar: MasterBar, bpm: Int): Boolean {
-        require(bpm in 20..400) { "速度请输入 20–400 BPM。" }
+        require(bpm in 20..400) { appString(R.string.error_tempo_range) }
         val events = bar.tempoAutomations
         val starts = events.toList().filter { it.ratioPosition == 0.0 }
         if (starts.size == 1 && starts[0].value == bpm.toDouble()) return false
@@ -260,18 +263,18 @@ internal object ScoreStructure {
     }
 
     fun setMeter(score: Score, index: Int, meter: Meter, nextBeatId: () -> Double): Boolean {
-        require(index in 0 until score.masterBars.length.toInt()) { "请选择有效小节。" }
+        require(index in 0 until score.masterBars.length.toInt()) { appString(R.string.error_choose_valid_bar) }
         val bar = score.masterBars[index]
         if (bar.timeSignatureNumerator == meter.beats.toDouble() && bar.timeSignatureDenominator == meter.unit.toDouble()) return false
-        require(!bar.isAnacrusis && !bar.isFreeTime) { "弱起或自由拍小节需保留原有拍号。" }
+        require(!bar.isAnacrusis && !bar.isFreeTime) { appString(R.string.error_anacrusis_meter) }
         val oldTicks = bar.calculateDuration(false)
         val newTicks = meter.ticks
-        require(oldTicks.isFinite() && oldTicks > 0.0) { "原拍号的时值无效。" }
+        require(oldTicks.isFinite() && oldTicks > 0.0) { appString(R.string.error_old_meter_invalid) }
         if (newTicks.toDouble() != oldTicks) {
             val anchors = bar.tempoAutomations.toList() + bar.syncPoints?.toList().orEmpty()
             require(anchors.all { it.ratioPosition * oldTicks <= newTicks + 0.0001 } &&
                 bar.fermata?.entries()?.none { it.v0 >= newTicks } != false) {
-                "新拍号会截断本小节的速度标记、延长记号或录音同步点。"
+                appString(R.string.error_meter_truncates_marks)
             }
             for (track in score.tracks) for (staff in track.staves) for (voice in staff.bars[index].voices) {
                 if (voice.isEmpty) continue
@@ -290,26 +293,26 @@ internal object ScoreStructure {
         var keep = voice.beats.length.toInt()
         var end = voice.calculateDuration().roundToInt()
         if (voice.beats.singleOrNull()?.isFullBarRest == true) {
-            require(ScoreRhythm.canReplaceRest(voice.beats[0])) { "请先移除整小节休止符上的标记，再调整拍号。" }
+            require(ScoreRhythm.canReplaceRest(voice.beats[0])) { appString(R.string.error_meter_rest_marks) }
             keep = 0
             end = 0
         }
         while (end > ticks && keep > 0) {
             val rest = voice.beats[keep - 1]
-            require(ScoreRhythm.canReplaceRest(rest)) { "新拍号会截断音符或带标记的休止符，请先调整该小节。" }
+            require(ScoreRhythm.canReplaceRest(rest)) { appString(R.string.error_meter_truncates_notes) }
             end -= ScoreRhythm.ticks(rest)
             keep--
         }
-        require(end in 0..ticks) { "当前声部时值不完整，请先检查节奏。" }
+        require(end in 0..ticks) { appString(R.string.error_voice_incomplete) }
         val rests = ScoreRhythm.rests(voice, ticks - end, nextBeatId)
         voice.beats.splice(keep.toDouble(), voice.beats.length - keep, rests)
     }
 
     fun setRepeatMarks(score: Score, index: Int, marks: RepeatMarks): Boolean {
-        require(index in 0 until score.masterBars.length.toInt()) { "请选择有效小节。" }
-        require(marks.count == 0 || marks.count in 2..127) { "反复次数请输入 0 或 2–127。" }
+        require(index in 0 until score.masterBars.length.toInt()) { appString(R.string.error_choose_valid_bar) }
+        require(marks.count == 0 || marks.count in 2..127) { appString(R.string.error_repeat_count) }
         val availableEndings = (1 shl MasterBar.MaxAlternateEndings.toInt()) - 1
-        require(marks.endings in 0..availableEndings) { "请选择有效的房子编号。" }
+        require(marks.endings in 0..availableEndings) { appString(R.string.error_ending_number) }
         val bar = score.masterBars[index]
         if (RepeatMarks(bar) == marks) return false
         bar.isRepeatStart = marks.start
@@ -336,14 +339,14 @@ internal object ScoreStructure {
         for (index in 0 until bars) {
             factor += changes[index]
             estimatedBars += exp(factor)
-            require(estimatedBars <= budget) { "这组反复展开后过长，请减少演奏遍数。" }
+            require(estimatedBars <= budget) { appString(R.string.error_repeat_too_long) }
         }
     }
 
     fun configureStrings(staff: Staff, pitches: List<Int>, capo: Int): Boolean {
-        require(!staff.isPercussion && pitches.isNotEmpty() && pitches.all { it in 0..96 }) { "调弦请输入 MIDI 音高 0–96。" }
-        require(staff.tuning.length == 0.0 || pitches.size == staff.tuning.length.toInt()) { "调弦必须保留原有弦数。" }
-        require(capo in 0..24) { "变调夹请输入 0–24 品。" }
+        require(!staff.isPercussion && pitches.isNotEmpty() && pitches.all { it in 0..96 }) { appString(R.string.error_tuning_range) }
+        require(staff.tuning.length == 0.0 || pitches.size == staff.tuning.length.toInt()) { appString(R.string.error_tuning_strings) }
+        require(capo in 0..24) { appString(R.string.error_capo_range) }
         val currentPitches = staff.tuning.toList().map { it.toInt() }
         if (staff.capo == capo.toDouble() && currentPitches == pitches) return false
         if (currentPitches != pitches) {
@@ -379,7 +382,7 @@ internal object ScoreStructure {
         val denominator = master.timeSignatureDenominator.toInt()
         val numerator = master.timeSignatureNumerator.toInt()
         require(denominator in 1..64 && denominator.countOneBits() == 1 && numerator in 1..128) {
-            "这个拍号暂时无法生成休止小节。"
+            appString(R.string.error_meter_rest_unsupported)
         }
         return buildList {
             var remaining = numerator * (64 / denominator)

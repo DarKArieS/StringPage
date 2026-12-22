@@ -1,5 +1,7 @@
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -30,12 +32,12 @@ object BankSampleDecoder {
             FileInputStream(file).use { extractor.setDataSource(it.fd, offset, length) }
             val track = (0 until extractor.trackCount).firstOrNull {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == "audio/vorbis"
-            } ?: throw IllegalArgumentException("音色库条目不是支持的 Vorbis 采样。")
+            } ?: throw IllegalArgumentException(appString(R.string.error_bank_not_vorbis))
             extractor.selectTrack(track)
             val format = extractor.getTrackFormat(track)
             var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
             var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-            require(channels in 1..2 && sampleRate in 8000..192000) { "不支持该采样的声道数或采样率。" }
+            require(channels in 1..2 && sampleRate in 8000..192000) { appString(R.string.error_sample_format) }
             val codec = MediaCodec.createDecoderByType("audio/vorbis")
             decoder = codec
             codec.configure(format, null, null, 0)
@@ -48,8 +50,8 @@ object BankSampleDecoder {
             val info = MediaCodec.BufferInfo()
             var progressAt = SystemClock.elapsedRealtime()
             while (!outputDone) {
-                check(!cancelled() && !Thread.currentThread().isInterrupted) { "已停止试听。" }
-                check(SystemClock.elapsedRealtime() - progressAt < 15000) { "采样解码超时。" }
+                check(!cancelled() && !Thread.currentThread().isInterrupted) { appString(R.string.error_audition_stopped) }
+                check(SystemClock.elapsedRealtime() - progressAt < 15000) { appString(R.string.error_sample_decode_timeout) }
                 if (!inputDone) {
                     val index = codec.dequeueInputBuffer(1000)
                     if (index >= 0) {
@@ -81,13 +83,13 @@ object BankSampleDecoder {
                                 val output = codec.getOutputBuffer(index)!!.duplicate().order(ByteOrder.nativeOrder())
                                 output.position(info.offset); output.limit(info.offset + info.size)
                                 val width = if (encoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2
-                                require(info.size % (width * channels) == 0) { "采样声道数据不完整。" }
+                                require(info.size % (width * channels) == 0) { appString(R.string.error_sample_channels_incomplete) }
                                 val count = info.size / width
-                                require(count <= MAX_PCM_BYTES / 4 - total) { "单个采样过大。" }
+                                require(count <= MAX_PCM_BYTES / 4 - total) { appString(R.string.error_sample_too_large) }
                                 val block = FloatArray(count) {
                                     if (width == 4) output.float else output.short / 32768f
                                 }
-                                require(block.all { it.isFinite() }) { "采样包含无效音频数据。" }
+                                require(block.all { it.isFinite() }) { appString(R.string.error_sample_invalid) }
                                 blocks.add(block); total += count
                             }
                             outputDone = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
@@ -96,7 +98,7 @@ object BankSampleDecoder {
                     }
                 }
             }
-            require(total > 0) { "采样没有可播放的音频。" }
+            require(total > 0) { appString(R.string.error_sample_empty) }
             val joined = FloatArray(total)
             var cursor = 0
             for (block in blocks) { block.copyInto(joined, cursor); cursor += block.size }

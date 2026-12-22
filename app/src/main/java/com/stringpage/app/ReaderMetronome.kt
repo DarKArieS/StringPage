@@ -2,19 +2,22 @@
 
 package com.stringpage.app
 
+import androidx.annotation.StringRes
 import alphaTab.collections.List as AlphaList
 import alphaTab.midi.MasterBarTickLookup
 import alphaTab.midi.MidiFile
 import kotlin.math.abs
 import kotlin.math.ceil
 
-enum class MetronomeRhythm(val label: String, private val quarters: Double) {
-    Meter("跟随拍号", 0.0),
-    Half("二分音符", 2.0),
-    Quarter("四分音符", 1.0),
-    Eighth("八分音符", 0.5),
-    Triplet("八分三连音", 1.0 / 3),
-    Sixteenth("十六分音符", 0.25);
+enum class MetronomeRhythm(@StringRes private val labelRes: Int, private val quarters: Double) {
+    Meter(R.string.metronome_rhythm_meter, 0.0),
+    Half(R.string.metronome_rhythm_half, 2.0),
+    Quarter(R.string.metronome_rhythm_quarter, 1.0),
+    Eighth(R.string.metronome_rhythm_eighth, 0.5),
+    Triplet(R.string.metronome_rhythm_triplet, 1.0 / 3),
+    Sixteenth(R.string.metronome_rhythm_sixteenth, 0.25);
+
+    val label: String get() = appString(labelRes)
 
     internal fun spacing(numerator: Int, denominator: Int): Double {
         if (this != Meter) return quarters

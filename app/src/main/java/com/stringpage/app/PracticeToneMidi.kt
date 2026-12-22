@@ -2,6 +2,7 @@
 
 package com.stringpage.app
 
+import androidx.annotation.StringRes
 import alphaTab.Settings
 import alphaTab.midi.AlphaSynthMidiFileHandler
 import alphaTab.midi.ControlChangeEvent
@@ -13,11 +14,13 @@ import alphaTab.model.JsonConverter
 import alphaTab.model.Score
 import alphaTab.model.Track
 
-internal enum class GuitarTone(val label: String, val program: Double?) {
-    Original("跟随原谱", null),
-    Clean("清音", 27.0),
-    Overdrive("过载", 29.0),
-    Distortion("失真", 30.0);
+internal enum class GuitarTone(@StringRes private val labelRes: Int, val program: Double?) {
+    Original(R.string.tone_original, null),
+    Clean(R.string.tone_clean, 27.0),
+    Overdrive(R.string.tone_overdrive, 29.0),
+    Distortion(R.string.tone_distortion, 30.0);
+
+    val label: String get() = appString(labelRes)
 
     companion object {
         fun supports(track: Track): Boolean {

@@ -1,5 +1,7 @@
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import kotlin.math.floor
 
 /** AMAudio's independent source-rate stage, before decoder gain and the
@@ -19,15 +21,15 @@ object NativeSourceRateConverter {
     }
 
     fun normalize(audio: DecodedBankSample, cancelled: () -> Boolean = { false }): DecodedBankSample {
-        fun checkActive() { check(!cancelled() && !Thread.currentThread().isInterrupted) { "已取消采样转换。" } }
+        fun checkActive() { check(!cancelled() && !Thread.currentThread().isInterrupted) { appString(R.string.error_conversion_cancelled) } }
         checkActive()
         if (audio.sampleRate == OUTPUT_RATE) return audio
         val frames = outputFrameCount(audio.frames.toLong(), audio.sampleRate)
-        require(frames <= BankSampleDecoder.MAX_PCM_BYTES / (4 * audio.channels)) { "采样转换后过大。" }
+        require(frames <= BankSampleDecoder.MAX_PCM_BYTES / (4 * audio.channels)) { appString(R.string.error_conversion_too_large) }
         val output = FloatArray(frames.toInt() * audio.channels)
         if (output.isEmpty()) return DecodedBankSample(output, audio.channels, OUTPUT_RATE)
         val handle = create(audio.sampleRate, audio.channels)
-        check(handle != 0L) { "无法创建采样转换器。" }
+        check(handle != 0L) { appString(R.string.error_converter_create) }
         var inputAt = 0
         var outputAt = 0
         var zeroFrames = 0
@@ -41,7 +43,7 @@ object NativeSourceRateConverter {
                     // Consume linear-phase filter latency. Only retain the
                     // declared stream length; never expose the padded tail.
                     zeroFrames += 1024
-                    check(zeroFrames <= 131072) { "采样转换未能完成。" }
+                    check(zeroFrames <= 131072) { appString(R.string.error_conversion_incomplete) }
                     process(handle, null, 0, 1024)
                 }
                 val copied = minOf(block.size, output.size - outputAt)

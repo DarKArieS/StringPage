@@ -172,7 +172,7 @@ internal class LiveAmpMixer(private val stems: AmpStems, private val block: Int)
         for (track in tracks) track.add(target, count, track.index?.let(settings::get)?.takeIf(GuitarAmpSettings::enabled), speed)
         for (i in 0 until count * 2) {
             val sample = target[i] * stems.headroom
-            check(sample.isFinite()) { "音箱混音产生了无效音频。" }
+            check(sample.isFinite()) { appString(R.string.error_amp_invalid_audio) }
             val magnitude = abs(sample)
             target[i] = (if (magnitude < 0.82) sample else
                 Math.copySign(0.82 + 0.17 * (1.0 - exp(-(magnitude - 0.82) / 0.17)), sample)).toFloat()

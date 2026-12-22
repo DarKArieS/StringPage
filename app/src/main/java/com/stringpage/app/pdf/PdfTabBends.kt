@@ -1,5 +1,7 @@
 package com.stringpage.app.pdf
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import kotlin.math.abs
 
 /** Pitch offsets in quarter tones, ordered from the attack to the end of the note. */
@@ -119,14 +121,14 @@ internal object PdfTabBends {
                 2 -> PdfBend(values.first(), values.last())
                 3 -> PdfBend(values.first(), values.last(), values[1])
                 else -> {
-                    issues.add("同一音符有多次推弦转折，请校对")
+                    issues.add(appString(R.string.pdf_issue_bend_multiple))
                     PdfBend(values.first(), values.last(), values.max())
                 }
             }
             anchor.note = anchor.note.copy(bend = bend)
         }
-        if (unresolved) issues.add("推弦归属或幅度待确认")
-        if (resolved.isNotEmpty()) review.add("推弦幅度已识别，推弦时机按谱面估算")
+        if (unresolved) issues.add(appString(R.string.pdf_issue_bend_unresolved))
+        if (resolved.isNotEmpty()) review.add(appString(R.string.pdf_review_bend_timing))
     }
 
     private fun findSegments(

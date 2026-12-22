@@ -1,5 +1,7 @@
 package com.stringpage.app.pdf
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import kotlin.math.abs
 import kotlin.math.round
 
@@ -21,8 +23,8 @@ internal data class PdfTabTrack(val name: String, val strings: Int, val tuning: 
     fun withTuning(pitches: List<Int>?): PdfTabTrack {
         if (pitches == null || pitches.size != strings) return this
         val updated = copy(tuning = pitches)
-        if (isBass == updated.isBass || name !in setOf("吉他", "贝斯", "扫描吉他谱", "扫描贝斯谱")) return updated
-        return updated.copy(name = if (updated.isBass) "贝斯" else "吉他")
+        if (isBass == updated.isBass || name !in listOf(R.string.pdf_track_guitar, R.string.pdf_track_bass, R.string.pdf_track_scanned_guitar, R.string.pdf_track_scanned_bass).map { appString(it) }) return updated
+        return updated.copy(name = appString(if (updated.isBass) R.string.pdf_track_bass else R.string.pdf_track_guitar))
     }
 }
 
@@ -90,7 +92,7 @@ internal object PdfTabRecognition {
         val pageCount get() = pdf.pageCount
 
         fun read(page: Int, geometry: PdfGeometry? = null): PdfTabResult {
-            pdfRequire(page in 1..pageCount, "请选择有效页码。")
+            pdfRequire(page in 1..pageCount, R.string.pdf_error_page_number)
             while (pages.size < page) {
                 val next = pages.size + 1
                 val result = try { Result.success(readPage(next, geometry.takeIf { next == page })) } catch (error: PdfConversionException) {
@@ -105,14 +107,14 @@ internal object PdfTabRecognition {
 
         private fun readPage(page: Int, suppliedGeometry: PdfGeometry?): PdfTabResult {
             val geometry = firstPageGeometry?.also { firstPageGeometry = null } ?: suppliedGeometry ?: pdf.geometry(page - 1)
-            pdfRequire(!geometry.containsExternalDrawing, "这页含有当前无法识别的图像或绘图。")
+            pdfRequire(!geometry.containsExternalDrawing, R.string.pdf_error_external_drawing)
             val formScale = geometry.normalizeFormScale()
             val systems = PdfTabLayout.systems(geometry)
             val first = systems.first()
             val previousPage = pages.lastOrNull()?.getOrNull()
             val trackDetails = previousPage?.tracks ?: PdfTabTuning.read(geometry, first, documentLabel)
             pdfRequire(systems.all { system -> system.map { it.tab.rows.size } == trackDetails.map { it.strings } },
-                "PDF 的声部数量或弦数在页面中改变，无法对齐整首谱。")
+                R.string.pdf_error_layout_changed)
             val firstTop = first.first().let { it.notation?.top ?: it.tab.top }
             fun tempo(span: PdfText): Int? = tempoPattern.find(span.text)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 20..400 }
             val tempoMarks = geometry.text.filter { span -> tempo(span) != null && geometry.text.any {
@@ -133,7 +135,7 @@ internal object PdfTabRecognition {
                         PdfTabLayout.printedMeter(geometry, row.tab, left, right),
                         row.notation?.let { PdfTabLayout.printedMeter(geometry, it, left, right) }
                     ) }.distinct()
-                    pdfRequire(printed.size <= 1, "第 $barNumber 小节的声部拍号不一致。")
+                    pdfRequire(printed.size <= 1, R.string.pdf_error_bar_meter_mismatch, barNumber)
                     meter = printed.singleOrNull() ?: meter
                     val time = meter ?: PdfMeter(4, 4)
                     val top = system.first().let { it.notation?.top ?: it.tab.top }
@@ -167,7 +169,7 @@ internal object PdfTabRecognition {
                 }
             }
             val tracks = trackDetails.zip(recognized) { detail, bars -> detail.copy(bars = bars) }
-            pdfRequire(tracks.first().bars.isNotEmpty(), "没有找到完整的小节。")
+            pdfRequire(tracks.first().bars.isNotEmpty(), R.string.pdf_error_no_complete_bars)
             terminalMeter = meter
             nextBar = barNumber
             currentTempo = activeTempo
@@ -176,7 +178,7 @@ internal object PdfTabRecognition {
     }
 
     private fun isBlankStaffBar(geometry: PdfGeometry, staff: PdfTabStaff, bar: PdfTabBar): Boolean {
-        if (bar.beats.isNotEmpty() || bar.issues != listOf("音符与休止符不足或超过 ${bar.meter} 小节")) return false
+        if (bar.beats.isNotEmpty() || bar.issues != listOf(appString(R.string.pdf_issue_beats_mismatch, bar.meter))) return false
         val top = staff.notation?.let { it.top - it.gap * 4 } ?: staff.tab.top - staff.tab.gap
         val bottom = staff.tab.bottom + staff.tab.gap * 0.7
         return geometry.text.none { span ->
@@ -265,7 +267,7 @@ internal object PdfTabRecognition {
                 events.add(Event((span.x + span.right) / 2, PdfTabBeat(rest, emptyList())))
                 continue
             }
-            if (token in doubleBars) issues.add("反复或结束线需校对")
+            if (token in doubleBars) issues.add(appString(R.string.pdf_issue_repeat_barline))
             if (!fretLabel(span, gap)) continue
             val stringIndex = staff.indices.minBy { abs(staff[it] + gap * 0.367 - span.y) }
             val center = (span.x + span.right) / 2
@@ -275,11 +277,11 @@ internal object PdfTabRecognition {
                 ?: circle?.let { PdfTabStem((it.left + it.right) / 2, null) }
             if (abs(staff[stringIndex] + gap * 0.367 - span.y) > gap * 0.105 ||
                 stem == null || abs(center - stem.x) > gap / 2) {
-                issues.add("品位或时值无法配对")
+                issues.add(appString(R.string.pdf_issue_fret_rhythm_unpaired))
                 continue
             }
             val note = readFret(span, staff, stringIndex, gap, spans, ties, muteRanges.any { stem.x in it })
-            if (note == null) issues.add("品位超出支持范围或无法确认")
+            if (note == null) issues.add(appString(R.string.pdf_issue_fret_out_of_range))
             else anchors.add(PdfTabAnchor(stem, span.right, staff[stringIndex], note, span.x))
         }
         PdfTabHarmonics.apply(g, staff, gap, anchors, precedingNotes, review)
@@ -301,7 +303,7 @@ internal object PdfTabRecognition {
         PdfTabBends.apply(g, staff, gap, left..right, anchors, precedingNotes, issues, review)
         PdfTabTechniques.apply(g, spans, staff, gap, anchors, review)
         for ((stem, notes) in anchors.groupBy { it.stem }) {
-            if (notes.map { it.note.string }.distinct().size != notes.size) issues.add("同一拍的弦号有冲突")
+            if (notes.map { it.note.string }.distinct().size != notes.size) issues.add(appString(R.string.pdf_issue_string_conflict))
             val end = stem.end
             val circled = longNotes.any { stem.x in it.left..it.right && notes.all { note -> note.line in it.top..it.bottom } }
             if (end == null || circled || (stem.short && notes.all { it.note.tied })) {
@@ -313,12 +315,12 @@ internal object PdfTabRecognition {
             val flag = if (counted == 0) spans.filter { flags.containsKey(it.text.trim()) &&
                 abs(it.x - stem.x) < gap / 2 && abs(it.y - end) < gap * 2 }
                 .maxOfOrNull { flags.getValue(it.text.trim()) } ?: 0 else counted
-            if (flag > 4) issues.add("节奏线无法解析")
+            if (flag > 4) issues.add(appString(R.string.pdf_issue_rhythm_unparsed))
             events.add(Event(stem.x, PdfTabBeat(4 shl flag.coerceAtMost(4), notes.map { it.note }.sortedBy { it.string })))
         }
         val graceStems = addTabGrace(g, spans, staff, gap, stems, events, issues)
         val assigned = anchors.map { it.stem }.filter { it.end != null }.toSet() + graceStems
-        if (stems.any { it !in assigned }) issues.add("存在未匹配的节奏符干")
+        if (stems.any { it !in assigned }) issues.add(appString(R.string.pdf_issue_unmatched_stem))
         val sorted = events.sortedBy { it.x }
         val triplets = spans.filter { it.text.trim() == "3" && it.font.contains("Italic", true) &&
             it.y in (bottom + gap * 2)..(bottom + gap * 6) }
@@ -329,7 +331,7 @@ internal object PdfTabRecognition {
             if (middle !in 1 until sorted.lastIndex || abs(sorted[middle].x - center) > gap ||
                 sorted.subList(middle - 1, middle + 2).any { it.beat.grace != null } ||
                 sorted.subList(middle - 1, middle + 2).map { it.beat.denominator }.distinct().size != 1) {
-                issues.add("三连音范围待确认")
+                issues.add(appString(R.string.pdf_issue_triplet))
             } else {
                 tripletMembers.addAll(listOf(middle - 1, middle, middle + 1))
             }
@@ -340,7 +342,7 @@ internal object PdfTabRecognition {
             val previous = sorted.indexOfLast { it.x < dot.x }
             if (previous >= 0 && dot.x - sorted[previous].x <= gap * 1.5) {
                 dotsByBeat[previous] = (dotsByBeat[previous] ?: 0) + 1
-            } else issues.add("附点位置待确认")
+            } else issues.add(appString(R.string.pdf_issue_dot_position))
         }
         val beats = sorted.mapIndexed { index, event ->
             event.beat.copy(
@@ -350,7 +352,7 @@ internal object PdfTabRecognition {
                     tremoloAt(spans, event.x, bottom, gap) else null
             )
         }
-        if (!pdfBeatsFit(beats, meter)) issues.add("音符与休止符不足或超过 $meter 小节")
+        if (!pdfBeatsFit(beats, meter)) issues.add(appString(R.string.pdf_issue_beats_mismatch, meter))
         return PositionedBar(PdfTabBar(number, page, PdfBox(left, (top - gap * 4).coerceAtLeast(0.0), right, bottom + gap * 4),
             beats, issues.toList(), review.toList(), meter, bpm), sorted.map { it.x })
     }
@@ -378,7 +380,7 @@ internal object PdfTabRecognition {
                     abs(it.from.y - it.to.y) in gap * 0.45..gap * 2.3 && maxOf(it.from.y, it.to.y) >= staff.last()
             }
             if (next == null || next.x - x > gap * 3.7 || next.beat.notes.none { it.string == string } || (!slashed && !tinyStem)) {
-                issues.add("装饰音的时机或指法待确认")
+                issues.add(appString(R.string.pdf_issue_grace))
                 continue
             }
             val note = PdfTabNote(string, fretText.text.trim().toInt())
@@ -390,7 +392,7 @@ internal object PdfTabRecognition {
 
     private fun readSustainedMeasure(g: PdfGeometry, tab: PdfStaff, bar: PdfTabBar, previous: PdfTabBar): PdfTabBar? {
         if (bar.beats.isNotEmpty() || previous.issues.isNotEmpty() || bar.meter != PdfMeter(4, 4) ||
-            bar.issues.any { it != "品位或时值无法配对" && it != "音符与休止符不足或超过 ${bar.meter} 小节" }) return null
+            bar.issues.any { it != appString(R.string.pdf_issue_fret_rhythm_unpaired) && it != appString(R.string.pdf_issue_beats_mismatch, bar.meter) }) return null
         val prior = previous.beats.lastOrNull()?.notes?.takeIf { it.isNotEmpty() && it.none(PdfTabNote::dead) } ?: return null
         val spans = g.text.filter { it.x in bar.bounds.left..bar.bounds.right && it.y in tab.top..(tab.bottom + tab.gap * 0.5) }
         val frets = spans.filter { fretLabel(it, tab.gap) }
@@ -407,7 +409,7 @@ internal object PdfTabRecognition {
         if (candidate.distinctBy { it.string }.size != prior.size) return null
         val continued = candidate.map { it.copy(tied = true, ghost = false, bend = it.bend?.end?.takeIf { level -> level > 0 }?.let(PdfBend::hold),
             slideIn = null, slideOut = null, hammerPull = false) }
-        val review = if (sustainedEffect) (bar.review + "跨小节延音的时值按小节长度还原").distinct() else bar.review
+        val review = if (sustainedEffect) (bar.review + appString(R.string.pdf_review_cross_bar_tie)).distinct() else bar.review
         return bar.copy(beats = listOf(PdfTabBeat(1, continued)), issues = emptyList(),
             review = review)
     }
@@ -461,7 +463,7 @@ internal object PdfTabRecognition {
         val issues = linkedSetOf<String>()
         PdfTabBends.apply(tabGeometry, tab.rows, tab.gap, bar.bounds.left..bar.bounds.right, anchors, precedingNotes, issues, review)
         PdfTabTechniques.apply(tabGeometry, spans, tab.rows, tab.gap, anchors, review)
-        if (bar.issues.any { it == "反复或结束线需校对" }) issues.add("反复或结束线需校对")
+        if (bar.issues.any { it == appString(R.string.pdf_issue_repeat_barline) }) issues.add(appString(R.string.pdf_issue_repeat_barline))
         val byOnset = anchors.groupBy { it.stem.x }
         val beats = rhythm.map { event ->
             val notes = byOnset[event.x].orEmpty().map { it.note }.sortedBy { it.string }

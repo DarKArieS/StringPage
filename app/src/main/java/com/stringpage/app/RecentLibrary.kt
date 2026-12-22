@@ -33,7 +33,7 @@ class RecentLibrary(private val preferences: SharedPreferences) {
                 val item = data.optJSONObject(index) ?: continue
                 val uri = item.optString("uri").takeIf { it.isNotBlank() } ?: continue
                 if (!seen.add(uri)) continue
-                add(Entry(uri, item.optString("name").ifBlank { "本地乐谱" }, item.optString("fileName"),
+                add(Entry(uri, item.optString("name").ifBlank { appString(R.string.library_local_score) }, item.optString("fileName"),
                     item.optString("artist"), item.optInt("bars"), item.optInt("tracks"), item.optInt("bpm")))
             }
         }

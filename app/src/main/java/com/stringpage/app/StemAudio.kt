@@ -102,13 +102,13 @@ internal class StemAudio(
         command {
             mixer = LiveAmpMixer(stems, BLOCK).also { it.seek(0, settings) }
             val minimum = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT)
-            check(minimum > 0) { "设备无法打开实时吉他音频。" }
+            check(minimum > 0) { appString(R.string.error_live_audio_open) }
             track = AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(sampleRate).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                     .setEncoding(AudioFormat.ENCODING_PCM_FLOAT).build())
                 .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(maxOf(minimum, BLOCK * 8 * 4)).build()
-            check(track?.state == AudioTrack.STATE_INITIALIZED) { "设备无法打开实时吉他音频。" }
+            check(track?.state == AudioTrack.STATE_INITIALIZED) { appString(R.string.error_live_audio_open) }
             track?.setVolume(initialVolume.toFloat())
             applyRate(initialSpeed)
             ui.post { if (!closed) ready() }
@@ -279,7 +279,7 @@ internal class StemAudio(
                 blockSamples = count * 2
             }
             val result = device.write(samples, blockOffset, blockSamples - blockOffset, AudioTrack.WRITE_NON_BLOCKING)
-            check(result >= 0) { "实时吉他音频输出失败（$result）。" }
+            check(result >= 0) { appString(R.string.error_live_audio_write, result) }
             if (result == 0) return
             check(result % 2 == 0)
             blockOffset += result

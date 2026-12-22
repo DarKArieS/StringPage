@@ -34,7 +34,7 @@ internal object ScoreRecording {
 
     fun putPoint(score: Score, point: Point): Boolean {
         require(point.bar in 0 until score.masterBars.length.toInt() && point.occurrence >= 0 &&
-            point.position in 0.0..1.0 && point.timeMs.isFinite() && point.timeMs >= 0.0) { "请选择有效的同步位置。" }
+            point.position in 0.0..1.0 && point.timeMs.isFinite() && point.timeMs >= 0.0) { appString(R.string.error_sync_position) }
         val measure = score.masterBars[point.bar]
         val existing = measure.syncPoints?.firstOrNull { event ->
             event.syncPointValue?.barOccurence == point.occurrence.toDouble() &&
@@ -60,20 +60,20 @@ internal object ScoreRecording {
 
     /** Validates the unfolded order, including repeats, before saving the map. */
     fun ordered(points: List<Point>, visits: List<Visit>, durationMs: Double): List<Point> {
-        require(durationMs.isFinite() && durationMs > 0.0) { "请先准备录音。" }
+        require(durationMs.isFinite() && durationMs > 0.0) { appString(R.string.error_prepare_recording) }
         val order = visits.associateBy { it.bar to it.occurrence }
         val byScoreTime = points.map { point ->
             val visit = order[point.bar to point.occurrence]
-                ?: throw IllegalArgumentException("第 ${point.bar + 1} 小节第 ${point.occurrence + 1} 遍未出现在播放顺序中。")
-            require(point.position in 0.0..1.0 && point.timeMs in 0.0..durationMs) { "同步点超出谱面或录音范围。" }
+                ?: throw IllegalArgumentException(appString(R.string.error_sync_pass_missing, point.bar + 1, point.occurrence + 1))
+            require(point.position in 0.0..1.0 && point.timeMs in 0.0..durationMs) { appString(R.string.error_sync_out_of_range) }
             val tick = visit.start + point.position * (visit.end - visit.start)
             tick to point
         }.sortedBy { it.first }
         for (i in 1 until byScoreTime.size) {
             val (lastTick, last) = byScoreTime[i - 1]
             val (tick, point) = byScoreTime[i]
-            require(tick - lastTick > 0.000001) { "有两个同步点落在同一个谱面位置。" }
-            require(point.timeMs - last.timeMs >= 1.0) { "同步点的录音时间须随播放顺序递增。" }
+            require(tick - lastTick > 0.000001) { appString(R.string.error_sync_same_position) }
+            require(point.timeMs - last.timeMs >= 1.0) { appString(R.string.error_sync_order) }
         }
         return byScoreTime.map { it.second }
     }

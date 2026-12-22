@@ -35,15 +35,15 @@ internal object RecordingAudio {
                     val read = input.read(buffer)
                     if (read < 0) break
                     total += read
-                    require(total <= MAX_BYTES) { "录音文件超过 32 MB。" }
+                    require(total <= MAX_BYTES) { appString(R.string.error_recording_too_large) }
                     output.write(buffer, 0, read)
                 }
             }
             val duration = withAudioTrack(file) { source, format ->
-                require(source.sampleTime >= 0L) { "录音文件没有可播放的音频。" }
-                require(format.containsKey(MediaFormat.KEY_DURATION)) { "无法读取录音时长。" }
+                require(source.sampleTime >= 0L) { appString(R.string.error_recording_empty) }
+                require(format.containsKey(MediaFormat.KEY_DURATION)) { appString(R.string.error_recording_duration) }
                 (format.getLong(MediaFormat.KEY_DURATION) / 1000).also {
-                    require(it > 0) { "录音文件没有可播放的音频。" }
+                    require(it > 0) { appString(R.string.error_recording_empty) }
                 }
             }
             return Clip(Uint8Array(file.readBytes().asUByteArray()), duration)
@@ -58,7 +58,7 @@ internal object RecordingAudio {
             FileInputStream(file).use { extractor.setDataSource(it.fd) }
             val index = (0 until extractor.trackCount).firstOrNull { track ->
                 extractor.getTrackFormat(track).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: throw IllegalArgumentException("没有找到支持的音频轨道。")
+            } ?: throw IllegalArgumentException(appString(R.string.error_recording_no_track))
             extractor.selectTrack(index)
             return use(extractor, extractor.getTrackFormat(index))
         } finally {

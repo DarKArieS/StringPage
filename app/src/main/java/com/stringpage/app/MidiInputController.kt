@@ -36,7 +36,7 @@ internal class MidiInputController(
         override fun onDeviceRemoved(info: MidiDeviceInfo) {
             if (selection?.device?.id == info.id) {
                 disconnect()
-                if (!closed) changed(null, "MIDI 设备已断开。")
+                if (!closed) changed(null, appString(R.string.midi_disconnected))
             }
         }
     }
@@ -65,7 +65,7 @@ internal class MidiInputController(
                 ?: properties.getString(MidiDeviceInfo.PROPERTY_PRODUCT)?.takeIf { it.isNotBlank() }
                 ?: "MIDI ${info.id}"
             info.ports.filter { it.type == MidiDeviceInfo.PortInfo.TYPE_OUTPUT }.map { port ->
-                val tail = port.name?.takeIf { it.isNotBlank() } ?: "${port.portNumber + 1} 号端口"
+                val tail = port.name?.takeIf { it.isNotBlank() } ?: appString(R.string.midi_port_number, port.portNumber + 1)
                 Port(info, port.portNumber, "$title · $tail")
             }
         }.sortedBy { it.label }
@@ -87,7 +87,7 @@ internal class MidiInputController(
                 val source = runCatching { handle?.openOutputPort(port.number) }.getOrNull()
                 if (source == null) {
                     disconnect()
-                    changed(null, "无法打开 MIDI 端口。")
+                    changed(null, appString(R.string.midi_error_open))
                     return@openDevice
                 }
                 output = source
@@ -108,14 +108,14 @@ internal class MidiInputController(
                 }
                 if (runCatching { source.connect(receiver) }.isFailure) {
                     disconnect()
-                    changed(null, "无法接收 MIDI 端口数据。")
+                    changed(null, appString(R.string.midi_error_receive))
                     return@openDevice
                 }
                 changed(port.label, null)
             }, handler)
         } catch (_: RuntimeException) {
             disconnect()
-            changed(null, "无法连接 MIDI 设备。")
+            changed(null, appString(R.string.midi_error_connect))
         }
     }
 

@@ -36,7 +36,7 @@ internal class ScoreProjects(context: Context) {
     }
 
     private fun header(input: DataInputStream, id: String, number: Long): Revision {
-        require(input.readInt() == MAGIC) { "无法读取这个版本的工程。" }
+        require(input.readInt() == MAGIC) { appString(R.string.error_project_version) }
         val data = JSONObject(input.readUTF())
         return Revision(id, number, data.getString("title"), data.getLong("time"),
             data.getString("stamp"), data.getBoolean("checkpoint"), data.optString("source").ifBlank { null })
@@ -60,13 +60,13 @@ internal class ScoreProjects(context: Context) {
     fun read(revision: Revision): ByteArray = synchronized(lock) {
         val entry = file(revision.id, revision.number)
         DataInputStream(FileInputStream(entry).buffered()).use { input ->
-            require(header(input, revision.id, revision.number) == revision) { "工程已更新，请重新打开。" }
+            require(header(input, revision.id, revision.number) == revision) { appString(R.string.error_project_reopen) }
             val size = input.readInt()
-            require(size in 1..MainActivity.MAX_FILE && size <= entry.length()) { "工程文件不完整。" }
+            require(size in 1..MainActivity.MAX_FILE && size <= entry.length()) { appString(R.string.error_project_incomplete) }
             val expected = ByteArray(32).also(input::readFully)
             val bytes = ByteArray(size).also(input::readFully)
             require(input.read() == -1 && MessageDigest.isEqual(expected, sha256(bytes))) {
-                "工程校验失败，请从历史版本中打开其他副本。"
+                appString(R.string.error_project_checksum)
             }
             bytes
         }
@@ -77,22 +77,22 @@ internal class ScoreProjects(context: Context) {
     /** Repeated autosaves in one editing session replace only its working copy. */
     fun save(id: String, previous: Revision?, title: String, source: String?, bytes: ByteArray,
              checkpoint: Boolean = false, startSession: Boolean = false): Revision = synchronized(lock) {
-        require(bytes.size in 1..MainActivity.MAX_FILE) { "工程为空或超过 128 MB。" }
-        check(directory.isDirectory || directory.mkdirs()) { "无法创建工程目录。" }
+        require(bytes.size in 1..MainActivity.MAX_FILE) { appString(R.string.error_project_size) }
+        check(directory.isDirectory || directory.mkdirs()) { appString(R.string.error_project_directory) }
         val versions = versions(id)
         val latest = versions.firstOrNull()
         check(latest == previous?.number && (previous == null || previous.id == id)) {
-            "工程已在其他窗口更新，请导出 GP 副本保留本次修改。"
+            appString(R.string.error_project_conflict_window)
         }
         if (previous != null) {
             val current = DataInputStream(FileInputStream(file(id, previous.number)).buffered()).use {
                 header(it, id, previous.number)
             }
-            check(current.stamp == previous.stamp) { "工程已更新，请导出 GP 副本保留本次修改。" }
+            check(current.stamp == previous.stamp) { appString(R.string.error_project_conflict) }
         }
         val append = previous == null || startSession || previous.checkpoint
         val number = if (append) (latest ?: 0L) + 1L else checkNotNull(latest)
-        val revision = Revision(id, number, title.take(512).ifBlank { "未命名乐谱" },
+        val revision = Revision(id, number, title.take(512).ifBlank { appString(R.string.project_untitled) },
             System.currentTimeMillis(), newId(), checkpoint, source)
         val data = JSONObject().put("title", revision.title).put("time", revision.savedAt)
             .put("stamp", revision.stamp).put("checkpoint", checkpoint).put("source", source)
@@ -119,12 +119,12 @@ internal class ScoreProjects(context: Context) {
 
     fun remove(latest: Revision) = synchronized(lock) {
         val versions = versions(latest.id)
-        check(versions.firstOrNull() == latest.number) { "工程已更新，请重新选择。" }
+        check(versions.firstOrNull() == latest.number) { appString(R.string.error_project_reselect) }
         val current = DataInputStream(FileInputStream(file(latest.id, latest.number)).buffered()).use {
             header(it, latest.id, latest.number)
         }
-        check(current == latest) { "工程已更新，请重新选择。" }
-        versions.asReversed().forEach { check(file(latest.id, it).delete()) { "无法删除工程版本。" } }
+        check(current == latest) { appString(R.string.error_project_reselect) }
+        versions.asReversed().forEach { check(file(latest.id, it).delete()) { appString(R.string.error_project_delete_version) } }
     }
 
     /** Only remove the old recovery file once its replacement reads back byte for byte. */
@@ -133,8 +133,8 @@ internal class ScoreProjects(context: Context) {
         val bytes = legacy.read()
         val id = UUID.nameUUIDFromBytes(sha256(bytes)).toString()
         val revision = list().firstOrNull { it.id == id && it.number == 1L }
-            ?: save(id, null, "旧版恢复草稿", null, bytes, checkpoint = true)
-        check(read(revision).contentEquals(bytes)) { "旧版草稿迁移校验失败。" }
+            ?: save(id, null, appString(R.string.project_legacy_draft), null, bytes, checkpoint = true)
+        check(read(revision).contentEquals(bytes)) { appString(R.string.error_project_legacy_migration) }
         legacy.delete()
         revision
     }

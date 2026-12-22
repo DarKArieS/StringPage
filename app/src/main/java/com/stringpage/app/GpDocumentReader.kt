@@ -17,12 +17,12 @@ class GpDocumentReader(private val context: Context) {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else null
             }
-        }).orEmpty().ifBlank { "本地乐谱" }
+        }).orEmpty().ifBlank { appString(R.string.library_local_score) }
 
     fun read(uri: Uri, requireGpExtension: Boolean = false): Pair<String, ByteArray> {
         val label = name(uri)
         if (requireGpExtension) require(label.substringAfterLast('.', "").lowercase(Locale.ROOT) in EXTENSIONS) {
-            "不是支持的 GP 文件（GP3/4/5/GPX/GP/GTP）。"
+            appString(R.string.error_gp_unsupported)
         }
         val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
             val output = ByteArrayOutputStream()
@@ -31,18 +31,18 @@ class GpDocumentReader(private val context: Context) {
                 if (Thread.currentThread().isInterrupted) throw InterruptedException()
                 val count = input.read(buffer)
                 if (count < 0) break
-                require(output.size() + count <= MainActivity.MAX_FILE) { "文件超过 128 MB。" }
+                require(output.size() + count <= MainActivity.MAX_FILE) { appString(R.string.error_gp_too_large) }
                 output.write(buffer, 0, count)
             }
             output.toByteArray()
-        } ?: throw IllegalArgumentException("文件不可读取，请重新选择文件。")
+        } ?: throw IllegalArgumentException(appString(R.string.error_gp_unreadable))
         return label to bytes
     }
 
     fun validate(uri: Uri): RecentLibrary.Entry {
         val (label, bytes) = read(uri, true)
         val score = ScoreLoader.loadScoreFromBytes(Uint8Array(bytes.asUByteArray()), Settings())
-        require(score.tracks.length > 0 && score.masterBars.length > 0) { "文件中没有可读取的乐谱。" }
+        require(score.tracks.length > 0 && score.masterBars.length > 0) { appString(R.string.error_gp_empty) }
         return entry(uri, label, score)
     }
 

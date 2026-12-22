@@ -48,7 +48,7 @@ class ScoreTouchEntryIntegrationTest {
         fun activeVoice(track: Int, staff: Int, bar: Int) =
             sheet.api.score!!.tracks[track].staves[staff].bars[bar].voices[0]
         try {
-            tap("编辑")
+            tap(activity.getString(R.string.reader_edit))
             tap("输入品位")
             tap("1"); tap("2"); tap("写入")
             await("first fret recorded") { ui { activeVoice(0, 0, 0).beats[0].notes.firstOrNull()?.fret == 12.0 } }

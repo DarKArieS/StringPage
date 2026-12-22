@@ -38,7 +38,7 @@ class PlaybackControls(
     private val beforeMixChange: () -> Unit = {},
     private val afterMixChange: () -> Unit = {},
     private val onMixSessionEnded: () -> Unit = {},
-    private val externalPlaybackDescription: () -> String = { "声部混音、预备拍和播放移调可在按谱合成中使用。" },
+    private val externalPlaybackDescription: () -> String = { context.getString(R.string.mix_external_note) },
     private val documentKey: () -> String? = { null },
     private val reloadTone: () -> Boolean = { false },
     private val liveGuitarTracks: () -> Set<Int> = { emptySet() },
@@ -187,22 +187,22 @@ class PlaybackControls(
         if (!canChooseTone(index)) return
         toneDialog?.dismiss()
         if (!isSynthesizer()) {
-            toneDialog = AlertDialog.Builder(context).setTitle("吉他音色")
-                .setMessage("切换至按谱合成后可选择声部音色。")
-                .setPositiveButton("切换至按谱合成") { _, _ -> openWhenReady = true; switchToSynthesizer() }
-                .setNegativeButton("取消", null).show()
+            toneDialog = AlertDialog.Builder(context).setTitle(context.getString(R.string.mix_guitar_tone))
+                .setMessage(context.getString(R.string.mix_tone_needs_synth))
+                .setPositiveButton(context.getString(R.string.mix_switch_to_synth)) { _, _ -> openWhenReady = true; switchToSynthesizer() }
+                .setNegativeButton(context.getString(R.string.common_cancel), null).show()
             return
         }
         val track = score?.tracks?.get(index) ?: return
-        val name = track.name.ifBlank { "声部 ${index + 1}" }
-        toneDialog = AlertDialog.Builder(context).setTitle("$name · 音色")
+        val name = track.name.ifBlank { context.getString(R.string.track_number, index + 1) }
+        toneDialog = AlertDialog.Builder(context).setTitle(context.getString(R.string.mix_tone_title, name))
             .setSingleChoiceItems(GuitarTone.entries.map { it.label }.toTypedArray(), tones[index].ordinal) { owner, choice ->
                 owner.dismiss()
                 if (!setTone(index, GuitarTone.entries[choice])) {
-                    Toast.makeText(context, "播放正在准备，请稍后切换音色。", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.mix_tone_busy), Toast.LENGTH_SHORT).show()
                 }
             }
-            .setNegativeButton("取消", null).show()
+            .setNegativeButton(context.getString(R.string.common_cancel), null).show()
     }
 
     internal fun setTone(index: Int, next: GuitarTone): Boolean {
@@ -347,8 +347,8 @@ class PlaybackControls(
         metronomeTempoButton = null
         val loaded = score
         if (loaded == null) {
-            dialog = AlertDialog.Builder(context).setTitle("练习控制").setMessage("请先打开乐谱。")
-                .setPositiveButton("关闭", null).show()
+            dialog = AlertDialog.Builder(context).setTitle(context.getString(R.string.mix_practice_title)).setMessage(context.getString(R.string.mix_open_score_first))
+                .setPositiveButton(context.getString(R.string.common_close), null).show()
             return
         }
         if (!isSynthesizer()) {
@@ -357,38 +357,38 @@ class PlaybackControls(
             val live = liveGuitarTracks().sorted()
             if (live.isEmpty()) content.addView(label(externalPlaybackDescription()).apply { setPadding(0, dp(12), 0, 0) })
             else {
-                content.addView(label("声部效果器", true))
+                content.addView(label(context.getString(R.string.mix_track_effects), true))
                 for (index in live) {
-                    val name = loaded.tracks[index].name.ifBlank { "声部 ${index + 1}" }
-                    content.addView(mixButton("$name · 效果器") { dialog?.dismiss(); openAmp(index) })
+                    val name = loaded.tracks[index].name.ifBlank { context.getString(R.string.track_number, index + 1) }
+                    content.addView(mixButton(context.getString(R.string.amp_dialog_title, name)) { dialog?.dismiss(); openAmp(index) })
                 }
             }
             showPracticeDialog(content, synth = false)
             return
         }
         if (!apiProvider().isReadyForPlayback) {
-            dialog = AlertDialog.Builder(context).setTitle("练习控制").setMessage("合成音源正在准备，请稍后再打开。")
-                .setPositiveButton("关闭", null).show()
+            dialog = AlertDialog.Builder(context).setTitle(context.getString(R.string.mix_practice_title)).setMessage(context.getString(R.string.mix_synth_preparing))
+                .setPositiveButton(context.getString(R.string.common_close), null).show()
             return
         }
 
         val content = practiceContent()
-        content.addView(label("播放移调", true))
+        content.addView(label(context.getString(R.string.mix_transpose), true))
         val transposeLabel = label(transpositionText(), false)
         content.addView(transposeLabel)
-        content.addView(slider(24, transposition + 12, "播放移调") { value ->
+        content.addView(slider(24, transposition + 12, context.getString(R.string.mix_transpose)) { value ->
             setTransposition(value - 12); transposeLabel.text = transpositionText()
         })
-        content.addView(label("仅改变合成播放音高，不修改谱面音符；鼓轨保持原音高。", false, 12f))
+        content.addView(label(context.getString(R.string.mix_transpose_help), false, 12f))
 
         addMetronomeControls(content, countIn = true)
 
-        content.addView(label("声部混音", true))
+        content.addView(label(context.getString(R.string.mix_tracks), true))
         if (tracks.indices.any { linkedTracks(it).size > 1 }) {
-            content.addView(label("部分声部共用 MIDI 通道，其混音控制会联动。", false, 12f))
+            content.addView(label(context.getString(R.string.mix_shared_channels), false, 12f))
         }
         for ((index, track) in loaded.tracks.withIndex()) {
-            val name = track.name.ifBlank { "声部 ${index + 1}" }
+            val name = track.name.ifBlank { context.getString(R.string.track_number, index + 1) }
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -400,7 +400,7 @@ class PlaybackControls(
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, -2, 1f))
             val tone = if (canChooseTone(index)) mixButton(tones[index].label) { showTone(index) }.apply {
-                contentDescription = "$name 音色"
+                contentDescription = context.getString(R.string.mix_tone_description, name)
             } else null
             tone?.let { titleRow.addView(it) }
             val volumeLabel = label("${(tracks[index].volume * 100).toInt()}%").apply {
@@ -410,23 +410,23 @@ class PlaybackControls(
             }
             titleRow.addView(volumeLabel, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(7) })
             card.addView(titleRow)
-            val volumeSlider = slider(100, (tracks[index].volume * 100).toInt(), "$name 音量") { value ->
+            val volumeSlider = slider(100, (tracks[index].volume * 100).toInt(), context.getString(R.string.mix_volume_description, name)) { value ->
                 if (!updatingWidgets) setTrackVolume(index, value / 100.0)
             }
             card.addView(volumeSlider)
             val switches = LinearLayout(context)
             val mute = CheckBox(context).apply {
-                text = "静音"; contentDescription = "$name 静音"; isChecked = tracks[index].muted
+                text = context.getString(R.string.mix_mute); contentDescription = context.getString(R.string.mix_mute_description, name); isChecked = tracks[index].muted
                 setOnCheckedChangeListener { _, checked -> if (!updatingWidgets) setTrackMute(index, checked) }
             }
             val solo = CheckBox(context).apply {
-                text = "独奏"; contentDescription = "$name 独奏"; isChecked = tracks[index].solo
+                text = context.getString(R.string.mix_solo); contentDescription = context.getString(R.string.mix_solo_description, name); isChecked = tracks[index].solo
                 setOnCheckedChangeListener { _, checked -> if (!updatingWidgets) setTrackSolo(index, checked) }
             }
             switches.addView(mute, LinearLayout.LayoutParams(0, dp(48), 1f))
             switches.addView(solo, LinearLayout.LayoutParams(0, dp(48), 1f))
-            if (canChooseTone(index)) switches.addView(mixButton("效果器") { dialog?.dismiss(); openAmp(index) }.apply {
-                contentDescription = "$name 效果器"
+            if (canChooseTone(index)) switches.addView(mixButton(context.getString(R.string.mix_effects)) { dialog?.dismiss(); openAmp(index) }.apply {
+                contentDescription = context.getString(R.string.mix_effects_description, name)
                 AppUi.iconButton(this, "audio", AppUi.accent, 15)
             }, LinearLayout.LayoutParams(-2, dp(44)).apply { gravity = Gravity.CENTER_VERTICAL })
             card.addView(switches)
@@ -442,14 +442,14 @@ class PlaybackControls(
     }
 
     private fun addMetronomeControls(content: LinearLayout, countIn: Boolean) {
-        if (countIn) content.addView(label("节拍与预备拍", true))
-        val metroVolumeLabel = label("节拍器音量 ${(metronomeVolume * 100).toInt()}%")
-        val metroVolumeSlider = slider(100, (metronomeVolume * 100).toInt(), "节拍器音量") { value ->
-            setMetronomeVolume(value / 100.0); metroVolumeLabel.text = "节拍器音量 $value%"
+        if (countIn) content.addView(label(context.getString(R.string.mix_metronome_heading), true))
+        val metroVolumeLabel = label(context.getString(R.string.metronome_volume, (metronomeVolume * 100).toInt()))
+        val metroVolumeSlider = slider(100, (metronomeVolume * 100).toInt(), context.getString(R.string.metronome_volume_description)) { value ->
+            setMetronomeVolume(value / 100.0); metroVolumeLabel.text = context.getString(R.string.metronome_volume, value)
         }
         metroVolumeSlider.isEnabled = metronomeEnabled
         content.addView(CheckBox(context).apply {
-            text = "节拍器"; isChecked = metronomeEnabled
+            text = context.getString(R.string.mix_metronome); isChecked = metronomeEnabled
             setOnCheckedChangeListener { _, checked -> setMetronomeEnabled(checked); metroVolumeSlider.isEnabled = checked }
         })
         val tempoButton = mixButton(metronomeTempoLabel(), ::chooseMetronomeTempo)
@@ -461,7 +461,7 @@ class PlaybackControls(
         content.addView(metroVolumeLabel)
         content.addView(metroVolumeSlider)
         if (countIn) content.addView(CheckBox(context).apply {
-            text = "播放前预备一小节"; isChecked = countInEnabled
+            text = context.getString(R.string.mix_count_in); isChecked = countInEnabled
             setOnCheckedChangeListener { _, checked -> setCountInEnabled(checked) }
         })
     }
@@ -475,8 +475,8 @@ class PlaybackControls(
                 super.onMeasure(widthMeasureSpec, android.view.View.MeasureSpec.makeMeasureSpec(available, android.view.View.MeasureSpec.AT_MOST))
             }
         }.apply { addView(content); isFillViewport = false }
-        val builder = AlertDialog.Builder(context).setTitle("混音与练习设置").setView(scroll).setPositiveButton("关闭", null)
-        if (!synth) builder.setNeutralButton("切换到合成音源") { _, _ -> openWhenReady = true; switchToSynthesizer() }
+        val builder = AlertDialog.Builder(context).setTitle(context.getString(R.string.mix_title)).setView(scroll).setPositiveButton(context.getString(R.string.common_close), null)
+        if (!synth) builder.setNeutralButton(context.getString(R.string.trainer_switch_to_synth)) { _, _ -> openWhenReady = true; switchToSynthesizer() }
         dialog = builder.create().apply {
                 val owner = this
                 setOnDismissListener {
@@ -505,19 +505,19 @@ class PlaybackControls(
 
     private fun metronomeTempoLabel(): String {
         val fixed = metronome.settings.bpm
-        if (fixed != null) return "自定义 · $fixed BPM"
-        return "跟随乐谱 · ${scoreBpmLabel()} BPM"
+        if (fixed != null) return context.getString(R.string.metronome_label_fixed, fixed)
+        return context.getString(R.string.metronome_label_follow, scoreBpmLabel())
     }
 
     private fun scoreBpmLabel() = if (scoreBpmTenths % 10 == 0) (scoreBpmTenths / 10).toString() else (scoreBpmTenths / 10.0).toString()
 
     private fun chooseMetronomeTempo() {
-        metronomeDialog = AlertDialog.Builder(context).setTitle("节拍器速度")
-            .setSingleChoiceItems(arrayOf("跟随乐谱", "自定义 BPM"), if (metronome.settings.bpm == null) 0 else 1) { owner, choice ->
+        metronomeDialog = AlertDialog.Builder(context).setTitle(context.getString(R.string.metronome_tempo_title))
+            .setSingleChoiceItems(arrayOf(context.getString(R.string.metronome_follow_score), context.getString(R.string.metronome_custom_bpm)), if (metronome.settings.bpm == null) 0 else 1) { owner, choice ->
                 owner.dismiss()
                 if (choice == 0) setMetronomeBpm(null) else enterMetronomeBpm()
             }
-            .setNegativeButton("取消", null).show()
+            .setNegativeButton(context.getString(R.string.common_cancel), null).show()
     }
 
     private fun enterMetronomeBpm() {
@@ -533,14 +533,14 @@ class PlaybackControls(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(4), dp(20), dp(8))
             addView(input, LinearLayout.LayoutParams(-1, -2))
-            addView(label("BPM 按四分音符计算，以 4/4 打拍。", size = 12f))
+            addView(label(context.getString(R.string.metronome_bpm_help), size = 12f))
         }
-        metronomeDialog = AlertDialog.Builder(context).setTitle("自定义节拍器 BPM").setView(content)
-            .setNegativeButton("取消", null).setPositiveButton("应用", null).create().apply {
+        metronomeDialog = AlertDialog.Builder(context).setTitle(context.getString(R.string.metronome_custom_bpm_title)).setView(content)
+            .setNegativeButton(context.getString(R.string.common_cancel), null).setPositiveButton(context.getString(R.string.common_apply), null).create().apply {
                 setOnShowListener {
                     getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                         val bpm = input.text.toString().toIntOrNull()
-                        if (bpm == null || bpm !in range) input.error = "请输入 ${range.first}–${range.last} 的整数"
+                        if (bpm == null || bpm !in range) input.error = context.getString(R.string.integer_range_error, range.first, range.last)
                         else if (setMetronomeBpm(bpm)) dismiss()
                     }
                 }
@@ -548,19 +548,19 @@ class PlaybackControls(
             }
     }
 
-    private fun metronomeRhythmLabel() = "节奏 · ${metronome.settings.rhythm.label}"
+    private fun metronomeRhythmLabel() = context.getString(R.string.metronome_rhythm_label, metronome.settings.rhythm.label)
 
     private fun chooseMetronomeRhythm(button: Button) {
         val rhythms = MetronomeRhythm.entries
-        metronomeDialog = AlertDialog.Builder(context).setTitle("节拍器节奏")
+        metronomeDialog = AlertDialog.Builder(context).setTitle(context.getString(R.string.metronome_rhythm_description))
             .setSingleChoiceItems(rhythms.map { it.label }.toTypedArray(), metronome.settings.rhythm.ordinal) { owner, index ->
                 if (setMetronomeRhythm(rhythms[index])) button.text = metronomeRhythmLabel()
                 owner.dismiss()
             }
-            .setNegativeButton("取消", null).show()
+            .setNegativeButton(context.getString(R.string.common_cancel), null).show()
     }
 
-    private fun transpositionText() = if (transposition > 0) "+$transposition 半音" else "$transposition 半音"
+    private fun transpositionText() = context.getString(if (transposition > 0) R.string.transpose_semitones_up else R.string.transpose_semitones, transposition)
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun label(value: String, heading: Boolean = false, size: Float = 14f) = TextView(context).apply {
         text = value; textSize = size; setTextColor(if (heading) AppUi.ink else AppUi.muted)

@@ -57,8 +57,9 @@ class ReaderLayoutIntegrationTest {
             }
             val seekDeadline = SystemClock.uptimeMillis() + 5000
             fun currentBar() = ui { activity.findViewById<TextView>(R.id.reader_bar_number).text.toString() }
-            while (!currentBar().startsWith("小节 2 / ") && SystemClock.uptimeMillis() < seekDeadline) SystemClock.sleep(40)
-            assertTrue("Paused seeks must update the bar counter: ${currentBar()}", currentBar().startsWith("小节 2 / "))
+            val barTwo = activity.getString(R.string.bar_counter, 2, "")
+            while (!currentBar().startsWith(barTwo) && SystemClock.uptimeMillis() < seekDeadline) SystemClock.sleep(40)
+            assertTrue("Paused seeks must update the bar counter: ${currentBar()}", currentBar().startsWith(barTwo))
         } finally { ui { activity.finish() };instrument.waitForIdleSync() }
     }
 
@@ -81,7 +82,7 @@ class ReaderLayoutIntegrationTest {
             await("speed panel opens") { button(R.id.reader_speed_sixty).isShown }
             ui {
                 val tabs = activity.findViewById<LinearLayout>(R.id.reader_practice_tabs)
-                for ((index, label) in listOf("速度", "循环", "节拍").withIndex()) {
+                for ((index, label) in listOf(R.string.practice_tab_speed, R.string.practice_tab_loop, R.string.practice_tab_metronome).map(activity::getString).withIndex()) {
                     val tab = tabs.getChildAt(index) as Button
                     assertEquals(label, tab.text.toString())
                     assertEquals("Practice tab is truncated: $label", 0, tab.layout.getEllipsisCount(0))
@@ -279,7 +280,7 @@ class ReaderLayoutIntegrationTest {
             val bounds = Rect()
             val deadline = SystemClock.uptimeMillis() + 6000
             while (bounds.isEmpty && SystemClock.uptimeMillis() < deadline) {
-                automation.rootInActiveWindow?.findAccessibilityNodeInfosByText("第 2 次演奏")
+                automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(activity.getString(R.string.repeat_pass, 2))
                     ?.firstOrNull { it.isVisibleToUser }?.getBoundsInScreen(bounds)
                 if (bounds.isEmpty) SystemClock.sleep(80)
             }

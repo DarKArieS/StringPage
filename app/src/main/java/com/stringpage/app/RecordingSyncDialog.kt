@@ -50,13 +50,13 @@ internal class RecordingSyncDialog(
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
         .setOnAudioFocusChangeListener({ change -> if (change < 0) pausePreview() }, main)
         .build()
-    private val message = TextView(activity).apply { text = "正在读取录音波形…" }
+    private val message = TextView(activity).apply { text = activity.getString(R.string.sync_reading_waveform) }
     private val preview = EmbeddedAudio { error ->
         pausePreview()
         message.text = error.userMessage(activity, R.string.error_preview_failed)
     }
-    private val play: Button = button("试听") { togglePreview() }
-    private val inspect = button("同步点") { showPoints() }
+    private val play: Button = button(activity.getString(R.string.sync_preview)) { togglePreview() }
+    private val inspect = button(activity.getString(R.string.sync_points)) { showPoints() }
     private val position = EditText(activity).apply {
         inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         setSingleLine()
@@ -68,9 +68,9 @@ internal class RecordingSyncDialog(
         setSelectAllOnFocus(true)
     }
     private val measure = Spinner(activity).apply {
-        contentDescription = "选择小节和演奏遍次"
+        contentDescription = activity.getString(R.string.sync_visit_description)
         adapter = ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item,
-            visits.map { "第 ${it.bar + 1} 小节 · 第 ${it.occurrence + 1} 遍" })
+            visits.map { activity.getString(R.string.sync_visit, it.bar + 1, it.occurrence + 1) })
     }
     private val wave = Wave(activity) { time ->
         pausePreview()
@@ -101,21 +101,21 @@ internal class RecordingSyncDialog(
             setPadding(dp(20), dp(4), dp(20), dp(12))
             isFocusableInTouchMode = true
             if (hasRecordingOffset) addView(TextView(activity).apply {
-                text = "保存新的同步点后，整首偏移会归零。"
+                text = activity.getString(R.string.sync_offset_reset_note)
                 setTextColor(AppUi.muted)
             })
             addView(measure, LinearLayout.LayoutParams(-1, dp(48)))
-            addView(field("小节内位置（%）", position))
+            addView(field(activity.getString(R.string.sync_position_field), position))
             addView(wave, LinearLayout.LayoutParams(-1, dp(104)))
             addView(message)
             addView(clockLabel)
-            addView(field("录音时间（毫秒）", milliseconds))
+            addView(field(activity.getString(R.string.sync_time_field), milliseconds))
             addView(row(play, button("−50 ms") { adjust(-50) }, button("+50 ms") { adjust(50) }))
-            addView(row(inspect, button("添加或更新") { updatePoint(false) }, button("删除此点") { updatePoint(true) }))
+            addView(row(inspect, button(activity.getString(R.string.sync_add_or_update)) { updatePoint(false) }, button(activity.getString(R.string.sync_delete_point)) { updatePoint(true) }))
         }
-        val dialog = AlertDialog.Builder(activity).setTitle("录音同步点")
+        val dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.sync_title))
             .setView(ScrollView(activity).apply { addView(form) })
-            .setNegativeButton("取消", null).setPositiveButton("保存同步点", null).create()
+            .setNegativeButton(activity.getString(R.string.common_cancel), null).setPositiveButton(activity.getString(R.string.sync_save), null).create()
         dialog.setOnDismissListener {
             closed = true
             pausePreview()
@@ -148,7 +148,7 @@ internal class RecordingSyncDialog(
                         peaks.onSuccess { values ->
                             wave.setPeaks(values)
                             message.visibility = View.GONE
-                        }.onFailure { message.text = "波形无法显示，可使用试听和时间输入。" }
+                        }.onFailure { message.text = activity.getString(R.string.sync_waveform_failed) }
                     }
                 }
             }
@@ -161,13 +161,13 @@ internal class RecordingSyncDialog(
     private fun currentPoint(): ScoreRecording.Point {
         val visit = visits[measure.selectedItemPosition.coerceAtLeast(0)]
         val fraction = position.text.toString().toDoubleOrNull()?.div(100.0)
-        require(fraction != null && fraction in 0.0..1.0) { "小节内位置请输入 0–100%。" }
+        require(fraction != null && fraction in 0.0..1.0) { activity.getString(R.string.sync_position_error) }
         return ScoreRecording.Point(visit.bar, visit.occurrence, fraction, timeInput())
     }
 
     private fun timeInput(): Double {
         val time = milliseconds.text.toString().toDoubleOrNull()
-        require(time != null && time in 0.0..duration && duration > 0.0) { "请输入录音范围内的时间。" }
+        require(time != null && time in 0.0..duration && duration > 0.0) { activity.getString(R.string.sync_time_error) }
         return time
     }
 
@@ -175,30 +175,30 @@ internal class RecordingSyncDialog(
         pausePreview()
         val point = currentPoint()
         val remaining = points.filterNot { ScoreRecording.samePosition(it, point) }
-        if (remove) require(remaining.size < points.size) { "这个谱面位置还没有同步点。" }
+        if (remove) require(remaining.size < points.size) { activity.getString(R.string.sync_no_point_here) }
         points = ScoreRecording.ordered(if (remove) remaining else remaining + point, visits, duration)
         updatePoints()
     }
 
     private fun showPoints() {
-        if (points.isEmpty()) { toast("暂无同步点。"); return }
+        if (points.isEmpty()) { toast(activity.getString(R.string.sync_no_points)); return }
         pausePreview()
-        val items = points.map { "第 ${it.bar + 1} 小节 · 第 ${it.occurrence + 1} 遍 · ${percentage(it.position)}% · ${clock(it.timeMs)}" }
-        AlertDialog.Builder(activity).setTitle("选择同步点")
+        val items = points.map { activity.getString(R.string.sync_point_item, it.bar + 1, it.occurrence + 1, percentage(it.position), clock(it.timeMs)) }
+        AlertDialog.Builder(activity).setTitle(activity.getString(R.string.sync_choose_point))
             .setItems(items.toTypedArray()) { _, index ->
                 val point = points[index]
                 val visit = visits.indexOfFirst { it.bar == point.bar && it.occurrence == point.occurrence }
-                if (visit < 0) toast("当前播放顺序中没有这一小节。")
+                if (visit < 0) toast(activity.getString(R.string.sync_bar_not_played))
                 else {
                     measure.setSelection(visit)
                     position.setText(percentage(point.position))
                     seek(point.timeMs)
                 }
-            }.setNegativeButton("关闭", null).show()
+            }.setNegativeButton(activity.getString(R.string.common_close), null).show()
     }
 
     private fun updatePoints() {
-        inspect.text = "同步点 ${points.size}"
+        inspect.text = activity.getString(R.string.sync_points_count, points.size)
         wave.times = points.map { it.timeMs }
     }
 
@@ -211,12 +211,12 @@ internal class RecordingSyncDialog(
         if (auditioning) { pausePreview(); return@protect }
         val time = timeInput()
         if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            toast("当前无法取得音频播放权限。")
+            toast(activity.getString(R.string.sync_focus_denied))
             return@protect
         }
         seek(if (time >= duration) 0.0 else time)
         auditioning = true
-        play.text = "暂停"
+        play.text = activity.getString(R.string.playback_pause)
         preview.play()
         main.post(auditionPoll)
     }
@@ -228,7 +228,7 @@ internal class RecordingSyncDialog(
         preview.pause()
         preview.currentPositionMs?.let(::showCursor)
         audio.abandonAudioFocusRequest(focus)
-        play.text = "试听"
+        play.text = activity.getString(R.string.sync_preview)
     }
 
     private fun seek(time: Double) {

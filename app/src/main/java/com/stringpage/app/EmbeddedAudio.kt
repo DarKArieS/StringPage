@@ -149,7 +149,7 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
             if (media !== next) return@setOnErrorListener true
             ready = false; playRequested = false; main.removeCallbacks(poll)
             stopClicks()
-            failed(IllegalArgumentException("内嵌音频无法解码（$what/$extra），可切换到合成音源。")); true
+            failed(IllegalArgumentException(appString(R.string.error_embedded_decode, what, extra))); true
         }
         next.setDataSource(file.absolutePath)
         next.prepareAsync()

@@ -1,6 +1,8 @@
 @file:OptIn(kotlin.contracts.ExperimentalContracts::class, ExperimentalUnsignedTypes::class)
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import alphaTab.model.Note
 import alphaTab.model.Score
 import alphaTab.model.VibratoType
@@ -52,7 +54,7 @@ class NativeBendScoreGraph(score: Score) {
                 val note=GpRseProperties.original(model)
                 if(states.containsKey(note)) continue
                 val source=GpRseProperties.note(note) ?: continue
-                require(states.size<200000) { "乐谱的弯音信息过多。" }
+                require(states.size<200000) { appString(R.string.error_too_many_bends) }
                 val previous=if(source.tieDestination) previous(note)?.let(states::get) else null
                 states[note]=effective(source.bend,source.tieDestination,previous,
                     source.hopoOrigin || source.slideFlags!=0 || note.vibrato!=VibratoType.None)

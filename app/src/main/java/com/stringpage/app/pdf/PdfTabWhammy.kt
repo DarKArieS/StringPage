@@ -1,11 +1,13 @@
 package com.stringpage.app.pdf
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import kotlin.math.abs
 import kotlin.math.log10
 
 internal object PdfTabWhammy {
     private val pitchLabel = Regex("""([-−]?)(\d{0,2})([¼½¾]?)""")
-    private const val reviewMessage = "颤音杆曲线有未能确认的部分，请对照原谱"
+    private val reviewMessage get() = appString(R.string.pdf_review_whammy)
     private const val maxPitch = 24
 
     private data class Mark(val text: PdfText, val pitch: Int) {

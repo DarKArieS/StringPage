@@ -73,13 +73,13 @@ internal class ReaderDisplayPanel(
 
     fun show() {
         val profiles = listOf(StaveProfile.ScoreTab, StaveProfile.Tab, StaveProfile.Score)
-        val dialog = AlertDialog.Builder(context).setTitle("谱面设置")
+        val dialog = AlertDialog.Builder(context).setTitle(context.getString(R.string.menu_score_settings))
             .setView(ScrollView(context).apply { addView(content) })
-            .setNegativeButton("取消", null)
-            .setNeutralButton("重置", null)
-            .setPositiveButton("应用") { _, _ -> change(state) }.create()
-        content.addView(label("谱表"), height(38))
-        choices(listOf("五线 + 六线", "六线谱", "五线谱"), { profiles.indexOf(state.notation) }) {
+            .setNegativeButton(context.getString(R.string.common_cancel), null)
+            .setNeutralButton(context.getString(R.string.display_reset), null)
+            .setPositiveButton(context.getString(R.string.common_apply)) { _, _ -> change(state) }.create()
+        content.addView(label(context.getString(R.string.display_staves)), height(38))
+        choices(listOf(context.getString(R.string.display_notation_both), context.getString(R.string.display_notation_tab), context.getString(R.string.print_notation_standard)), { profiles.indexOf(state.notation) }) {
             state = state.copy(notation = profiles[it])
         }
         val scaleLabel = label("")
@@ -88,7 +88,7 @@ internal class ReaderDisplayPanel(
             id = R.id.reader_zoom_slider
             min = 55
             max = 160
-            contentDescription = "谱面缩放百分比"
+            contentDescription = context.getString(R.string.display_scale_description)
             progressTintList = android.content.res.ColorStateList.valueOf(AppUi.accent)
             thumbTintList = progressTintList
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -96,27 +96,27 @@ internal class ReaderDisplayPanel(
                 override fun onStopTrackingTouch(seekBar: SeekBar) {}
                 override fun onProgressChanged(seekBar: SeekBar, value: Int, fromUser: Boolean) {
                     if (fromUser) state = state.copy(scale = value / 100.0)
-                    scaleLabel.text = "谱面大小   $value%"
+                    scaleLabel.text = context.getString(R.string.display_scale, value)
                 }
             })
         }
         refresh.add {
             val value = (state.scale * 100).roundToInt()
             slider.progress = value
-            scaleLabel.text = "谱面大小   $value%"
+            scaleLabel.text = context.getString(R.string.display_scale, value)
         }
         content.addView(slider, height(44))
-        content.addView(label("每行小节数"), height(42))
+        content.addView(label(context.getString(R.string.display_bars_per_line)), height(42))
         val counts = ReaderDisplay.rowOptions
-        choices(counts.map { if (it < 0) "自动" else it.toString() }, { counts.indexOf(state.barsPerLine) }) {
+        choices(counts.map { if (it < 0) context.getString(R.string.display_auto) else it.toString() }, { counts.indexOf(state.barsPerLine) }) {
             state = state.copy(barsPerLine = counts[it])
         }.id = R.id.reader_bars_per_line
-        content.addView(label("空间不足时自动换行，宽度恢复后沿用所选数量。", 12f).apply {
+        content.addView(label(context.getString(R.string.display_bars_per_line_help), 12f).apply {
             setTextColor(AppUi.muted)
             setPadding(0, dp(8), 0, 0)
         })
         val highlight = CheckBox(context).apply {
-            text = "突出当前小节"
+            text = context.getString(R.string.display_highlight_bar)
             setTextColor(AppUi.ink)
             buttonTintList = android.content.res.ColorStateList.valueOf(AppUi.accent)
             setOnCheckedChangeListener { _, enabled -> state = state.copy(highlight = enabled) }
@@ -137,8 +137,8 @@ internal class ReaderDisplayPanel(
             }
             content.addView(row)
         }
-        actions("小节导航" to navigate, "回到光标" to follow, (if (full) "退出全屏" else "全屏看谱") to toggleFull)
-        actions("回到开头" to start, "练习设置" to practice, "乐谱信息" to info)
+        actions(context.getString(R.string.navigation_title) to navigate, context.getString(R.string.display_follow_cursor) to follow, (if (full) context.getString(R.string.reader_exit_full_screen) else context.getString(R.string.reader_full_screen)) to toggleFull)
+        actions(context.getString(R.string.playback_to_start) to start, context.getString(R.string.display_practice_settings) to practice, context.getString(R.string.display_score_info) to info)
         refresh.forEach { it() }
         dialog.show()
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {

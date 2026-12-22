@@ -36,34 +36,34 @@ internal class GuitarEffectsPanel(
     private val body = column()
     private val scroll = ScrollView(activity).apply { addView(body) }
     private val enabled = CheckBox(activity).apply {
-        text = "启用效果器链"
+        text = activity.getString(R.string.fx_enable_chain)
         setTextColor(AppUi.railInk); textSize = 14f; typeface = AppUi.medium
         buttonTintList = android.content.res.ColorStateList.valueOf(AppUi.railAccent)
         isChecked = initial.enabled
         setOnCheckedChangeListener { _, _ -> notifyChanged() }
     }
 
-    private val ampPanel = section("音箱", "audio")
-    private val inputPanel = section("输入与踏板", "strings")
-    private val outputPanel = section("箱体与均衡", "mix")
-    private val modulationPanel = section("调制", "audio")
-    private val delayPanel = section("延迟", "clock")
-    private val reverbPanel = section("混响", "audio")
-    private val ampEnabled = toggle(ampPanel, "音箱", initial.ampEnabled)
-    private val amp = selector(ampPanel, "音箱型号", AmpPreset.entries.map { it.label }, initial.preset.ordinal)
-    private val gain = slider(ampPanel, "音箱增益", initial.gain, 0..100)
-    private val volume = slider(ampPanel, "输出音量", initial.volume, 0..100)
-    private val pan = slider(ampPanel, "声像", initial.pan, -100..100)
-    private val input = slider(inputPanel, "输入增益", initial.inputDb, -18..18, "dB")
-    private val gateEnabled = toggle(inputPanel, "噪声门", initial.gateDb != null)
-    private val gate = slider(inputPanel, "噪声门阈值", initial.gateDb ?: -62, -80..-24, "dBFS")
-    private val compression = slider(inputPanel, "压缩量", initial.effects.compression, 0..100, "%")
-    private val wah = selector(inputPanel, "哇音", GuitarWah.entries.map { it.label }, initial.effects.wah.ordinal)
+    private val ampPanel = section(activity.getString(R.string.fx_amp), "audio")
+    private val inputPanel = section(activity.getString(R.string.fx_input_pedals), "strings")
+    private val outputPanel = section(activity.getString(R.string.fx_cabinet_eq), "mix")
+    private val modulationPanel = section(activity.getString(R.string.fx_modulation), "audio")
+    private val delayPanel = section(activity.getString(R.string.fx_delay), "clock")
+    private val reverbPanel = section(activity.getString(R.string.fx_reverb), "audio")
+    private val ampEnabled = toggle(ampPanel, activity.getString(R.string.fx_amp), initial.ampEnabled)
+    private val amp = selector(ampPanel, activity.getString(R.string.fx_amp_model), AmpPreset.entries.map { it.label }, initial.preset.ordinal)
+    private val gain = slider(ampPanel, activity.getString(R.string.fx_amp_gain), initial.gain, 0..100)
+    private val volume = slider(ampPanel, activity.getString(R.string.fx_output_volume), initial.volume, 0..100)
+    private val pan = slider(ampPanel, activity.getString(R.string.fx_pan), initial.pan, -100..100)
+    private val input = slider(inputPanel, activity.getString(R.string.fx_input_gain), initial.inputDb, -18..18, "dB")
+    private val gateEnabled = toggle(inputPanel, activity.getString(R.string.fx_gate), initial.gateDb != null)
+    private val gate = slider(inputPanel, activity.getString(R.string.fx_gate_threshold), initial.gateDb ?: -62, -80..-24, "dBFS")
+    private val compression = slider(inputPanel, activity.getString(R.string.fx_compression), initial.effects.compression, 0..100, "%")
+    private val wah = selector(inputPanel, activity.getString(R.string.fx_wah), GuitarWah.entries.map { it.label }, initial.effects.wah.ordinal)
     private val wahControls = group(inputPanel)
-    private val wahPosition = slider(wahControls, "踏板位置", initial.effects.wahPosition, 0..100, "%")
-    private val firstPedal = PedalControls(inputPanel, "踏板 1", initial.firstPedal)
-    private val secondPedal = PedalControls(inputPanel, "踏板 2", initial.secondPedal)
-    private val swapPedals = button("交换踏板顺序") {
+    private val wahPosition = slider(wahControls, activity.getString(R.string.fx_wah_position), initial.effects.wahPosition, 0..100, "%")
+    private val firstPedal = PedalControls(inputPanel, activity.getString(R.string.fx_pedal_one), initial.firstPedal)
+    private val secondPedal = PedalControls(inputPanel, activity.getString(R.string.fx_pedal_two), initial.secondPedal)
+    private val swapPedals = button(activity.getString(R.string.fx_swap_pedals)) {
         val first = firstPedal.settings()
         updating = true
         firstPedal.apply(secondPedal.settings())
@@ -71,11 +71,11 @@ internal class GuitarEffectsPanel(
         updating = false
         notifyChanged()
     }.also(inputPanel::addView)
-    private val cabinetEnabled = toggle(outputPanel, "箱体", initial.cabinetEnabled)
-    private val cabinet = selector(outputPanel, "箱体型号", GuitarCabinet.entries.map { it.label }, initial.cabinet.ordinal)
-    private val cabinetMic = selector(outputPanel, "箱体拾音位置", CabinetMic.entries.map { it.label }, initial.cabinetMic.ordinal)
+    private val cabinetEnabled = toggle(outputPanel, activity.getString(R.string.fx_cabinet), initial.cabinetEnabled)
+    private val cabinet = selector(outputPanel, activity.getString(R.string.fx_cabinet_model), GuitarCabinet.entries.map { it.label }, initial.cabinet.ordinal)
+    private val cabinetMic = selector(outputPanel, activity.getString(R.string.fx_cabinet_mic), CabinetMic.entries.map { it.label }, initial.cabinetMic.ordinal)
     private val impulseName = label("").apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
-    private val clearImpulse = button("使用内置箱体") {
+    private val clearImpulse = button(activity.getString(R.string.fx_builtin_cabinet)) {
         impulse = null
         refreshEnabled()
         notifyChanged()
@@ -83,39 +83,39 @@ internal class GuitarEffectsPanel(
 
     init {
         outputPanel.addView(impulseName)
-        outputPanel.addView(button("导入 WAV IR") { importCabinet() })
+        outputPanel.addView(button(activity.getString(R.string.fx_import_ir)) { importCabinet() })
         outputPanel.addView(clearImpulse)
     }
 
-    private val eqEnabled = toggle(outputPanel, "三段均衡", initial.eqEnabled)
-    private val bass = slider(outputPanel, "低频", initial.bass, -12..12, "dB")
-    private val mids = slider(outputPanel, "中频", initial.mids, -12..12, "dB")
-    private val treble = slider(outputPanel, "高频", initial.treble, -12..12, "dB")
+    private val eqEnabled = toggle(outputPanel, activity.getString(R.string.fx_eq), initial.eqEnabled)
+    private val bass = slider(outputPanel, activity.getString(R.string.fx_bass), initial.bass, -12..12, "dB")
+    private val mids = slider(outputPanel, activity.getString(R.string.fx_mids), initial.mids, -12..12, "dB")
+    private val treble = slider(outputPanel, activity.getString(R.string.fx_treble), initial.treble, -12..12, "dB")
 
-    private val modulation = selector(modulationPanel, "调制类型", GuitarModulation.entries.map { it.label }, initial.effects.modulation.ordinal)
+    private val modulation = selector(modulationPanel, activity.getString(R.string.fx_modulation_type), GuitarModulation.entries.map { it.label }, initial.effects.modulation.ordinal)
     private val modulationControls = group(modulationPanel)
-    private val modulationPosition = selector(modulationControls, "调制位置", ModulationPosition.entries.map { it.label },
+    private val modulationPosition = selector(modulationControls, activity.getString(R.string.fx_modulation_position), ModulationPosition.entries.map { it.label },
         initial.effects.modulationPosition.ordinal)
-    private val modulationDepth = slider(modulationControls, "调制深度", initial.effects.modulationDepth, 0..100, "%")
-    private val modulationRate = slider(modulationControls, "调制速率", initial.effects.modulationRate, 10..500) {
+    private val modulationDepth = slider(modulationControls, activity.getString(R.string.fx_modulation_depth), initial.effects.modulationDepth, 0..100, "%")
+    private val modulationRate = slider(modulationControls, activity.getString(R.string.fx_modulation_rate), initial.effects.modulationRate, 10..500) {
         "${it / 100}.${(it % 100).toString().padStart(2, '0')} Hz"
     }
-    private val delay = selector(delayPanel, "延迟类型", GuitarDelay.entries.map { it.label }, initial.effects.delay.ordinal)
+    private val delay = selector(delayPanel, activity.getString(R.string.fx_delay_type), GuitarDelay.entries.map { it.label }, initial.effects.delay.ordinal)
     private val delayControls = group(delayPanel)
-    private val delayVoice = selector(delayControls, "延迟音色", GuitarDelayVoice.entries.map { it.label },
+    private val delayVoice = selector(delayControls, activity.getString(R.string.fx_delay_voice), GuitarDelayVoice.entries.map { it.label },
         initial.effects.delayVoice.ordinal)
-    private val delayPosition = selector(delayControls, "延迟位置", SpacePosition.entries.map { it.label },
+    private val delayPosition = selector(delayControls, activity.getString(R.string.fx_delay_position), SpacePosition.entries.map { it.label },
         initial.effects.delayPosition.ordinal)
     private val fixedDelayControls = group(delayControls)
-    private val delayMs = slider(fixedDelayControls, "延迟时间", initial.effects.delayMs, 60..1200, "ms")
-    private val delayMix = slider(delayControls, "延迟湿声", initial.effects.delayMix, 0..100, "%")
-    private val delayFeedback = slider(delayControls, "反馈", initial.effects.delayFeedback, 0..75, "%")
-    private val reverb = selector(reverbPanel, "混响类型", GuitarReverb.entries.map { it.label }, initial.effects.reverb.ordinal)
+    private val delayMs = slider(fixedDelayControls, activity.getString(R.string.fx_delay_time), initial.effects.delayMs, 60..1200, "ms")
+    private val delayMix = slider(delayControls, activity.getString(R.string.fx_delay_mix), initial.effects.delayMix, 0..100, "%")
+    private val delayFeedback = slider(delayControls, activity.getString(R.string.fx_delay_feedback), initial.effects.delayFeedback, 0..75, "%")
+    private val reverb = selector(reverbPanel, activity.getString(R.string.fx_reverb_type), GuitarReverb.entries.map { it.label }, initial.effects.reverb.ordinal)
     private val reverbControls = group(reverbPanel)
-    private val reverbPosition = selector(reverbControls, "混响位置", SpacePosition.entries.map { it.label },
+    private val reverbPosition = selector(reverbControls, activity.getString(R.string.fx_reverb_position), SpacePosition.entries.map { it.label },
         initial.effects.reverbPosition.ordinal)
-    private val reverbMix = slider(reverbControls, "混响湿声", initial.effects.reverbMix, 0..100, "%")
-    private val reverbDecay = slider(reverbControls, "衰减长度", initial.effects.reverbDecay, 0..100, "%")
+    private val reverbMix = slider(reverbControls, activity.getString(R.string.fx_reverb_mix), initial.effects.reverbMix, 0..100, "%")
+    private val reverbDecay = slider(reverbControls, activity.getString(R.string.fx_reverb_decay), initial.effects.reverbDecay, 0..100, "%")
     private var rememberedAmp = initial.preset
 
     init {
@@ -124,7 +124,7 @@ internal class GuitarEffectsPanel(
             setPadding(dp(10), dp(4), dp(8), dp(4))
             background = AppUi.surface(activity, AppUi.rail, 12)
             addView(enabled, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            addView(button("套用预设") { choosePreset() }.apply {
+            addView(button(activity.getString(R.string.fx_apply_preset)) { choosePreset() }.apply {
                 background = AppUi.ripple(activity, AppUi.railSurface, 8, AppUi.railLine)
                 setTextColor(AppUi.railAccent); setPadding(dp(13), 0, dp(13), 0)
             })
@@ -132,7 +132,7 @@ internal class GuitarEffectsPanel(
         val core = listOf(ampPanel, inputPanel, outputPanel)
         val space = page(listOf(modulationPanel, delayPanel, reverbPanel))
         val pages = if (wide) listOf(page(core), space) else core + space
-        val names = if (wide) listOf("音箱链", "调制与空间") else listOf("音箱", "输入", "箱体", "空间")
+        val names = if (wide) listOf(activity.getString(R.string.fx_tab_amp_chain), activity.getString(R.string.preset_group_modulation)) else listOf(activity.getString(R.string.fx_amp), activity.getString(R.string.fx_tab_input), activity.getString(R.string.fx_cabinet), activity.getString(R.string.fx_tab_space))
         val tabs = LinearLayout(activity)
         view.addView(tabs, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(9); bottomMargin = dp(9) })
         fun selectTab(index: Int) {
@@ -221,7 +221,7 @@ internal class GuitarEffectsPanel(
                 add(group.label to null)
                 for ((name, settings) in group.presets) add(name to { settings })
             }
-            if (names.isNotEmpty()) add("自定义" to null)
+            if (names.isNotEmpty()) add(activity.getString(R.string.fx_custom_presets) to null)
             for (name in names) add(name to { presets.load(name) })
         }
         val adapter = object : ArrayAdapter<String>(activity, android.R.layout.simple_list_item_1, rows.map { it.first }) {
@@ -237,11 +237,11 @@ internal class GuitarEffectsPanel(
                 return text
             }
         }
-        AlertDialog.Builder(activity).setTitle("吉他效果预设")
+        AlertDialog.Builder(activity).setTitle(activity.getString(R.string.fx_presets_title))
             .setAdapter(adapter) { _, index -> rows[index].second?.invoke()?.let(::applyPreset) }
-            .setNeutralButton("保存当前预设") { _, _ -> savePreset() }
-            .apply { if (names.isNotEmpty()) setNegativeButton("管理预设") { _, _ -> managePresets() } }
-            .setPositiveButton("关闭", null).show()
+            .setNeutralButton(activity.getString(R.string.fx_save_preset)) { _, _ -> savePreset() }
+            .apply { if (names.isNotEmpty()) setNegativeButton(activity.getString(R.string.fx_manage_presets)) { _, _ -> managePresets() } }
+            .setPositiveButton(activity.getString(R.string.common_close), null).show()
     }
 
     private fun applyPreset(preset: GuitarAmpSettings) {
@@ -271,7 +271,7 @@ internal class GuitarEffectsPanel(
 
     private fun savePreset() {
         val nameInput = EditText(activity).apply {
-            hint = "预设名称"
+            hint = activity.getString(R.string.fx_preset_name)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             filters = arrayOf(InputFilter.LengthFilter(GuitarPresetLibrary.MAX_NAME_LENGTH))
             setSingleLine()
@@ -281,21 +281,21 @@ internal class GuitarEffectsPanel(
             setPadding(dp(20), 0, dp(20), 0)
             addView(nameInput, MATCH_PARENT, WRAP_CONTENT)
         }
-        val dialog = AlertDialog.Builder(activity).setTitle("保存吉他预设").setView(content)
-            .setNegativeButton("取消", null).setPositiveButton("保存", null).create()
+        val dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.fx_save_preset_title)).setView(content)
+            .setNegativeButton(activity.getString(R.string.common_cancel), null).setPositiveButton(activity.getString(R.string.common_save), null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val name = nameInput.text.toString().trim()
-                if (name.isEmpty()) { nameInput.error = "请输入预设名称"; return@setOnClickListener }
+                if (name.isEmpty()) { nameInput.error = activity.getString(R.string.fx_preset_name_error); return@setOnClickListener }
                 val existing = presets.names().firstOrNull { it.equals(name, ignoreCase = true) }
                 fun save(key: String) {
                     presets.save(key, draft)
                     dialog.dismiss()
-                    Toast.makeText(activity, "已保存预设", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(activity, activity.getString(R.string.fx_preset_saved), Toast.LENGTH_SHORT).show()
                 }
                 if (existing == null) save(name)
-                else AlertDialog.Builder(activity).setTitle("替换预设「$existing」？")
-                    .setNegativeButton("取消", null).setPositiveButton("替换") { _, _ -> save(existing) }.show()
+                else AlertDialog.Builder(activity).setTitle(activity.getString(R.string.preset_replace_title, existing))
+                    .setNegativeButton(activity.getString(R.string.common_cancel), null).setPositiveButton(activity.getString(R.string.fx_replace)) { _, _ -> save(existing) }.show()
             }
         }
         dialog.show()
@@ -303,11 +303,11 @@ internal class GuitarEffectsPanel(
 
     private fun managePresets() {
         val names = presets.names()
-        AlertDialog.Builder(activity).setTitle("删除自定义预设").setNegativeButton("取消", null)
+        AlertDialog.Builder(activity).setTitle(activity.getString(R.string.fx_delete_preset_title)).setNegativeButton(activity.getString(R.string.common_cancel), null)
             .setItems(names.toTypedArray()) { _, index ->
                 val name = names[index]
-                AlertDialog.Builder(activity).setTitle("删除预设「$name」？")
-                    .setNegativeButton("取消", null).setPositiveButton("删除") { _, _ -> presets.remove(name) }.show()
+                AlertDialog.Builder(activity).setTitle(activity.getString(R.string.preset_delete_title, name))
+                    .setNegativeButton(activity.getString(R.string.common_cancel), null).setPositiveButton(activity.getString(R.string.common_delete)) { _, _ -> presets.remove(name) }.show()
             }.show()
     }
 
@@ -379,9 +379,9 @@ internal class GuitarEffectsPanel(
     private inner class PedalControls(parent: LinearLayout, name: String, settings: GuitarPedalSettings) {
         private val model = selector(parent, name, GuitarDrive.entries.map { it.label }, settings.model.ordinal)
         private val knobs = group(parent)
-        private val drive = slider(knobs, "$name 驱动", settings.drive, 0..100, "%")
-        private val tone = slider(knobs, "$name 音色", settings.tone, 0..100, "%")
-        private val level = slider(knobs, "$name 输出", settings.levelDb, -18..12, "dB")
+        private val drive = slider(knobs, activity.getString(R.string.pedal_drive, name), settings.drive, 0..100, "%")
+        private val tone = slider(knobs, activity.getString(R.string.pedal_tone, name), settings.tone, 0..100, "%")
+        private val level = slider(knobs, activity.getString(R.string.pedal_level, name), settings.levelDb, -18..12, "dB")
 
         val active get() = model.selectedItemPosition != GuitarDrive.Off.ordinal
 

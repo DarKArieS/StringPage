@@ -51,13 +51,13 @@ internal object MidiFingering {
      * a different string, so repeated candidate strings never cause a false failure.
      */
     fun assign(pitches: List<Int>, open: List<Int>, preferredString: Int, preferredFret: Int?): List<Position> {
-        require(pitches.isNotEmpty() && pitches.size <= open.size) { "当前调弦无法同时演奏这么多音符。" }
+        require(pitches.isNotEmpty() && pitches.size <= open.size) { appString(R.string.error_midi_too_many_notes) }
         val options = pitches.map { pitch ->
             open.mapIndexedNotNull { i, tuning ->
                 (pitch - tuning).takeIf { it in 0..BasicScoreEditor.MAX_FRET }?.let { Position(i + 1, it) }
             }
         }
-        require(options.all { it.isNotEmpty() }) { "音高超出当前调弦和品位范围。" }
+        require(options.all { it.isNotEmpty() }) { appString(R.string.error_midi_out_of_range) }
         val anchor = preferredFret?.coerceIn(0, BasicScoreEditor.MAX_FRET) ?: 0
         fun preference(position: Position): Int = abs(position.fret - anchor) * 2 + position.fret +
             if (pitches.size == 1 && preferredString > 0 && position.string != preferredString) 160 else 0
@@ -97,6 +97,6 @@ internal object MidiFingering {
 
         for (start in 1..BasicScoreEditor.MAX_FRET) tryWindow(start, start + 4)
         if (best == null) tryWindow(1, BasicScoreEditor.MAX_FRET)
-        return requireNotNull(best) { "这组音符无法分配到不同的琴弦。" }
+        return requireNotNull(best) { appString(R.string.error_midi_no_strings) }
     }
 }

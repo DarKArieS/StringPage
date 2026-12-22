@@ -46,31 +46,31 @@ internal class ScoreEntryPanel(
     private var midiPort: String? = null
     private var finishedMidiEntry = false
     private val midiQueue = ArrayDeque<List<MidiAttack>>()
-    private val label = text("点音符或品位数字可编辑", 13f).apply {
+    private val label = text(activity.getString(R.string.entry_hint), 13f).apply {
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
     }
     private val keyboard = ScoreTouchKeyboard(activity, ::writeFret, ::writePitch)
     private val stayOnBeat = CheckBox(activity).apply {
-        text = "留在本拍"
+        text = activity.getString(R.string.entry_stay_on_beat)
         setOnCheckedChangeListener { _, _ -> cancelMidiInput() }
     }
-    private val undo = button("撤销") { edit { editor.undo() } }
-    private val redo = button("重做") { edit { editor.redo() } }
-    private val previous = button("上一拍") { move(-1) }
-    private val next = button("下一拍") { move(1) }
-    private val voice = button("声部") { chooseVoice() }
-    private val staffButton = button("谱表") { chooseStaff() }
-    private val string = button("选弦") { selectString() }
-    private val fret = button("输入品位", primary = true) { toggleKeyboard() }
-    private val rhythm = button("时值") { chooseDuration() }
-    private val technique = button("技法") { chooseTechnique() }
-    private val remove = button("删音符") { selectedNoteAddress()?.let { edit { editor.removeNote(it) } } }
-    private val rest = button("休止") { selected?.let { current -> edit { editor.clearBeat(current.beat) } } }
-    private val copy = button("复制小节") { copyBars() }
-    private val paste = button("粘贴") { pasteBars() }
-    private val structure = button("乐谱设置") { showStructure() }
-    private val export = button("导出 GP", action = exportGp)
+    private val undo = button(activity.getString(R.string.menu_undo)) { edit { editor.undo() } }
+    private val redo = button(activity.getString(R.string.menu_redo)) { edit { editor.redo() } }
+    private val previous = button(activity.getString(R.string.entry_previous_beat)) { move(-1) }
+    private val next = button(activity.getString(R.string.entry_next_beat)) { move(1) }
+    private val voice = button(activity.getString(R.string.reader_tracks)) { chooseVoice() }
+    private val staffButton = button(activity.getString(R.string.display_staves)) { chooseStaff() }
+    private val string = button(activity.getString(R.string.entry_choose_string)) { selectString() }
+    private val fret = button(activity.getString(R.string.edit_enter_fret), primary = true) { toggleKeyboard() }
+    private val rhythm = button(activity.getString(R.string.entry_duration)) { chooseDuration() }
+    private val technique = button(activity.getString(R.string.entry_technique)) { chooseTechnique() }
+    private val remove = button(activity.getString(R.string.entry_delete_note)) { selectedNoteAddress()?.let { edit { editor.removeNote(it) } } }
+    private val rest = button(activity.getString(R.string.entry_rest)) { selected?.let { current -> edit { editor.clearBeat(current.beat) } } }
+    private val copy = button(activity.getString(R.string.entry_copy_bars)) { copyBars() }
+    private val paste = button(activity.getString(R.string.entry_paste)) { pasteBars() }
+    private val structure = button(activity.getString(R.string.entry_score_settings)) { showStructure() }
+    private val export = button(activity.getString(R.string.project_export_gp), action = exportGp)
     private val midi = button("MIDI", action = chooseMidi)
     val view = column().apply {
         visibility = View.GONE
@@ -80,7 +80,7 @@ internal class ScoreEntryPanel(
             addView(label, LinearLayout.LayoutParams(0, -2, 1f))
             addView(structure)
             addView(export)
-            addView(button("完成") { exit() })
+            addView(button(activity.getString(R.string.common_done)) { exit() })
         })
         addView(scrollingRow(fret, string, staffButton, voice, rhythm, technique, remove, rest))
         addView(scrollingRow(previous, next, midi, stayOnBeat, undo, redo, copy, paste))
@@ -166,14 +166,14 @@ internal class ScoreEntryPanel(
     fun setMidiPort(name: String?) {
         midiPort = name
         cancelMidiInput()
-        midi.text = if (name == null) "MIDI" else "MIDI 已连接"
-        midi.contentDescription = if (name == null) "选择 MIDI 输入" else "MIDI 已连接，$name"
+        midi.text = if (name == null) "MIDI" else activity.getString(R.string.entry_midi_connected)
+        midi.contentDescription = if (name == null) activity.getString(R.string.entry_midi_choose) else activity.getString(R.string.entry_midi_connected_description, name)
     }
 
     fun offerMidi(chord: List<MidiAttack>) {
         if (!isOpen || midiPort == null || finishedMidiEntry || !view.hasWindowFocus()) return
         if (midiQueue.size >= 24) {
-            message("录入暂忙，请稍候再弹。")
+            message(activity.getString(R.string.entry_midi_busy))
             return
         }
         midiQueue.addLast(chord)
@@ -191,7 +191,7 @@ internal class ScoreEntryPanel(
         val location = selected
         if (location == null) {
             midiQueue.clear()
-            message("请选择要录入的拍。")
+            message(activity.getString(R.string.entry_choose_beat))
             return
         }
         val chord = midiQueue.removeFirst()
@@ -202,7 +202,7 @@ internal class ScoreEntryPanel(
         if (!stayOnBeat.isChecked && !move(1, byMidi = true)) {
             midiQueue.clear()
             finishedMidiEntry = true
-            message("已到声部末尾，可插入小节或选择另一拍。")
+            message(activity.getString(R.string.entry_end_of_voice))
         } else if (ready && midiQueue.isNotEmpty()) view.post(::drainMidi)
     }
 
@@ -218,7 +218,7 @@ internal class ScoreEntryPanel(
         val staff = bar.staff
         if (staff.isPercussion) {
             resetSelection()
-            label.text = "请选择有音高的谱表"
+            label.text = activity.getString(R.string.entry_choose_pitched_staff)
             return false
         }
         val address = BasicScoreEditor.BeatAddress(staff.track.index.toInt(), staff.index.toInt(), bar.index.toInt(),
@@ -249,30 +249,30 @@ internal class ScoreEntryPanel(
         if (beat == null) {
             selected = null
             keyboard.close()
-            label.text = "点音符或品位数字可编辑"
-            voice.text = "声部"
+            label.text = activity.getString(R.string.entry_hint)
+            voice.text = activity.getString(R.string.reader_tracks)
         } else {
             val lane = current.beat.voice + 1
             val suffix = if (stringed) {
                 val number = beat.voice.bar.staff.tuning.length.toInt() - current.string + 1
-                val fret = note?.let { "${it.fret.toInt()} 品" } ?: "空弦位"
-                string.text = "第 $number 弦"
-                "$number 弦 · $fret"
+                val fret = note?.let { activity.getString(R.string.keypad_fret_value, it.fret.toInt()) } ?: activity.getString(R.string.entry_no_note)
+                string.text = activity.getString(R.string.entry_string_number, number)
+                activity.getString(R.string.entry_string_fret, number, fret)
             } else if (note != null) pitchLabel(BasicScoreEditor.writtenPitch(note))
-            else if (beat.notes.length > 0) "${beat.notes.length.toInt()} 个音符" else "休止"
-            label.text = "第 ${current.beat.bar + 1} 小节 · 声部 $lane · 第 ${current.beat.beat + 1} 拍 · $suffix"
-            voice.text = "声部 $lane"
+            else if (beat.notes.length > 0) activity.getString(R.string.entry_note_count, beat.notes.length.toInt()) else activity.getString(R.string.entry_rest)
+            label.text = activity.getString(R.string.entry_position, current.beat.bar + 1, lane, current.beat.beat + 1, suffix)
+            voice.text = activity.getString(R.string.track_number, lane)
         }
         for (button in listOf(previous, next)) enable(button, ready && beat != null)
         val staff = currentStaff()
         string.visibility = if (staff != null && staff.tuning.length == 0.0) View.GONE else View.VISIBLE
         staffButton.visibility = if ((staff?.track?.staves?.length ?: 0.0) > 1.0) View.VISIBLE else View.GONE
-        staffButton.text = "谱表 ${(staff?.index?.toInt() ?: 0) + 1}"
+        staffButton.text = activity.getString(R.string.entry_staff_number, (staff?.index?.toInt() ?: 0) + 1)
         enable(staffButton, ready)
         fret.text = when {
-            keyboard.isOpen -> "收起键盘"
-            staff != null && staff.tuning.length == 0.0 -> "输入音高"
-            else -> "输入品位"
+            keyboard.isOpen -> activity.getString(R.string.entry_hide_keyboard)
+            staff != null && staff.tuning.length == 0.0 -> activity.getString(R.string.edit_enter_pitch)
+            else -> activity.getString(R.string.edit_enter_fret)
         }
         enable(fret, keyboard.isOpen || ready && beat != null)
         enable(string, ready && beat != null && stringed)
@@ -307,9 +307,9 @@ internal class ScoreEntryPanel(
         val at = current?.let { resolve(it.beat)?.playbackStart } ?: 0.0
         val options = (0 until ScoreStructure.MAX_VOICES).map { lane ->
             val inactive = lane >= measure.voices.length || measure.voices[lane].isEmpty
-            "第 ${lane + 1} 声部" + if (inactive) "（启用）" else ""
+            activity.getString(if (inactive) R.string.entry_voice_enable else R.string.entry_voice, lane + 1)
         }
-        AlertDialog.Builder(activity).setTitle("第 ${bar + 1} 小节的声部")
+        AlertDialog.Builder(activity).setTitle(activity.getString(R.string.entry_voices_title, bar + 1))
             .setSingleChoiceItems(options.toTypedArray(), current?.beat?.voice ?: 0) { dialog, lane ->
                 if (lane < measure.voices.length && !measure.voices[lane].isEmpty ||
                     edit { editor.enableVoice(index, staffIndex, bar, lane) }) {
@@ -319,7 +319,7 @@ internal class ScoreEntryPanel(
                     if (beat != null) select(beat, keepString = true)
                     dialog.dismiss()
                 }
-            }.setNegativeButton("取消", null).show()
+            }.setNegativeButton(activity.getString(R.string.common_cancel), null).show()
     }
 
     private fun chooseStaff() {
@@ -330,20 +330,20 @@ internal class ScoreEntryPanel(
         val at = current?.let { resolve(it.beat)?.playbackStart } ?: 0.0
         val items = track.staves.toList().mapIndexed { index, target ->
             val clef = when (target.bars[barIndex].clef) {
-                Clef.G2 -> "高音"
-                Clef.F4 -> "低音"
+                Clef.G2 -> activity.getString(R.string.entry_clef_treble)
+                Clef.F4 -> activity.getString(R.string.entry_clef_bass)
                 else -> ""
             }
-            "第 ${index + 1} 谱表" + clef.takeIf(String::isNotEmpty)?.let { " · $it" }.orEmpty()
+            activity.getString(R.string.entry_staff_item, index + 1) + clef.takeIf(String::isNotEmpty)?.let { " · $it" }.orEmpty()
         }
-        AlertDialog.Builder(activity).setTitle("选择谱表")
+        AlertDialog.Builder(activity).setTitle(activity.getString(R.string.entry_choose_staff))
             .setSingleChoiceItems(items.toTypedArray(), staff.index.toInt()) { dialog, index ->
                 val voices = track.staves[index].bars[barIndex].voices.toList()
                 val lane = voices.getOrNull(current?.beat?.voice ?: 0)?.takeUnless { it.isEmpty } ?: voices.firstOrNull()
                 val beat = lane?.beats?.lastOrNull { it.playbackStart <= at } ?: lane?.beats?.firstOrNull()
                 if (beat != null && select(beat)) revealSelection()
                 dialog.dismiss()
-            }.setNegativeButton("取消", null).show()
+            }.setNegativeButton(activity.getString(R.string.common_cancel), null).show()
     }
 
     private fun showStructure() {
@@ -355,28 +355,28 @@ internal class ScoreEntryPanel(
         val staff = address?.staff ?: 0
         val currentStaff = loaded.tracks[track].staves[staff]
         val actions = mutableListOf<Pair<String, () -> Unit>>(
-            "在第 ${bar + 1} 小节前插入" to { edit { editor.insertBar(bar) } },
-            "在第 ${bar + 1} 小节后插入" to { edit { editor.insertBar(bar + 1) } },
-            "在曲末添加小节" to { edit { editor.appendBar() } },
-            "添加轨道" to { chooseInstrument() },
-            "第 ${bar + 1} 小节速度" to { chooseBarTempo(loaded, bar) },
-            "第 ${bar + 1} 小节拍号" to { chooseBarMeter(loaded.masterBars[bar], bar) },
-            "第 ${bar + 1} 小节反复记号" to { chooseRepeatMarks(loaded.masterBars[bar], bar) }
+            activity.getString(R.string.entry_insert_before, bar + 1) to { edit { editor.insertBar(bar) } },
+            activity.getString(R.string.entry_insert_after, bar + 1) to { edit { editor.insertBar(bar + 1) } },
+            activity.getString(R.string.entry_append_bar) to { edit { editor.appendBar() } },
+            activity.getString(R.string.entry_add_track) to { chooseInstrument() },
+            activity.getString(R.string.entry_bar_tempo, bar + 1) to { chooseBarTempo(loaded, bar) },
+            activity.getString(R.string.entry_bar_meter, bar + 1) to { chooseBarMeter(loaded.masterBars[bar], bar) },
+            activity.getString(R.string.entry_bar_repeat, bar + 1) to { chooseRepeatMarks(loaded.masterBars[bar], bar) }
         )
-        if (barCount > 1) actions.add("删除第 ${bar + 1} 小节" to { confirmDeleteBar(loaded, bar) })
-        if (loaded.tracks.length > 1) actions.add("删除当前轨道" to { confirmDeleteTrack(loaded, track) })
+        if (barCount > 1) actions.add(activity.getString(R.string.entry_delete_bar, bar + 1) to { confirmDeleteBar(loaded, bar) })
+        if (loaded.tracks.length > 1) actions.add(activity.getString(R.string.entry_delete_track) to { confirmDeleteTrack(loaded, track) })
         if (!currentStaff.isPercussion && currentStaff.tuning.length > 0) {
-            actions.add("调弦与变调夹" to { chooseTuning(track, staff, currentStaff) })
+            actions.add(activity.getString(R.string.entry_tuning) to { chooseTuning(track, staff, currentStaff) })
         }
-        AlertDialog.Builder(activity).setTitle("乐谱设置")
+        AlertDialog.Builder(activity).setTitle(activity.getString(R.string.entry_score_settings))
             .setItems(actions.map { it.first }.toTypedArray()) { _, index -> actions[index].second() }
-            .setNegativeButton("取消", null).show()
+            .setNegativeButton(activity.getString(R.string.common_cancel), null).show()
     }
 
     private fun chooseBarMeter(measure: MasterBar, bar: Int) {
-        val beats = numberField(measure.timeSignatureNumerator.toInt(), "拍数")
-        val unit = numberField(measure.timeSignatureDenominator.toInt(), "分母")
-        numberDialog("第 ${bar + 1} 小节拍号", "拍数为 1–32。分母可用 1、2、4、8、16、32 或 64。", listOf(beats, unit)) {
+        val beats = numberField(measure.timeSignatureNumerator.toInt(), activity.getString(R.string.entry_meter_beats))
+        val unit = numberField(measure.timeSignatureDenominator.toInt(), activity.getString(R.string.entry_meter_unit))
+        numberDialog(activity.getString(R.string.entry_bar_meter, bar + 1), activity.getString(R.string.entry_meter_help), listOf(beats, unit)) {
             val numerator = beats.text.toString().toIntOrNull() ?: 0
             val denominator = unit.text.toString().toIntOrNull() ?: 0
             editor.setBarMeter(bar, ScoreStructure.Meter(numerator, denominator))
@@ -384,30 +384,30 @@ internal class ScoreEntryPanel(
     }
 
     private fun confirmDeleteTrack(score: Score, index: Int) {
-        val name = score.tracks[index].name.ifBlank { "轨道 ${index + 1}" }
-        AlertDialog.Builder(activity).setTitle("删除「$name」？")
-            .setMessage("将删除这条轨道的谱面和混音设置。可撤销。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("删除") { _, _ -> edit { editor.deleteTrack(index) } }.show()
+        val name = score.tracks[index].name.ifBlank { activity.getString(R.string.edit_track_number, index + 1) }
+        AlertDialog.Builder(activity).setTitle(activity.getString(R.string.project_delete_title, name))
+            .setMessage(activity.getString(R.string.entry_delete_track_message))
+            .setNegativeButton(activity.getString(R.string.common_cancel), null)
+            .setPositiveButton(activity.getString(R.string.common_delete)) { _, _ -> edit { editor.deleteTrack(index) } }.show()
     }
 
     private fun confirmDeleteBar(score: Score, bar: Int) {
         val syncCount = score.masterBars[bar].syncPoints?.length?.toInt() ?: 0
         val confirmation = buildString {
-            append("将从所有轨道删除这一小节。可撤销。")
-            if (syncCount > 0) append("\n内嵌录音保留，此小节上的 $syncCount 个同步点会移除。")
+            append(activity.getString(R.string.entry_delete_bar_message))
+            if (syncCount > 0) append("\n").append(activity.getString(R.string.entry_delete_bar_sync, syncCount))
         }
-        AlertDialog.Builder(activity).setTitle("删除第 ${bar + 1} 小节？")
-            .setMessage(confirmation).setNegativeButton("取消", null)
-            .setPositiveButton("删除") { _, _ -> edit { editor.deleteBar(bar) } }.show()
+        AlertDialog.Builder(activity).setTitle(activity.getString(R.string.entry_delete_bar_title, bar + 1))
+            .setMessage(confirmation).setNegativeButton(activity.getString(R.string.common_cancel), null)
+            .setPositiveButton(activity.getString(R.string.common_delete)) { _, _ -> edit { editor.deleteBar(bar) } }.show()
     }
 
     private fun chooseInstrument() {
         val instruments = ScoreStructure.Instrument.entries
-        AlertDialog.Builder(activity).setTitle("添加轨道")
+        AlertDialog.Builder(activity).setTitle(activity.getString(R.string.entry_add_track))
             .setItems(instruments.map { it.label }.toTypedArray()) { _, index ->
                 edit { editor.addTrack(instruments[index]) }
-            }.setNegativeButton("取消", null).show()
+            }.setNegativeButton(activity.getString(R.string.common_cancel), null).show()
     }
 
     private fun chooseBarTempo(loaded: Score, bar: Int) {
@@ -416,9 +416,9 @@ internal class ScoreEntryPanel(
                 .firstNotNullOfOrNull { it.tempoAutomations.maxByOrNull { event -> event.ratioPosition }?.value }
             ?: loaded.tempo
         val bpm = numberField(current.toInt(), "BPM")
-        numberDialog("第 ${bar + 1} 小节速度", "设置小节起点的速度（20–400 BPM）", listOf(bpm)) {
+        numberDialog(activity.getString(R.string.entry_bar_tempo, bar + 1), activity.getString(R.string.entry_tempo_help), listOf(bpm)) {
             val value = bpm.text.toString().toIntOrNull()
-            require(value != null) { "请输入 BPM。" }
+            require(value != null) { activity.getString(R.string.entry_tempo_error) }
             editor.setBarTempo(bar, value)
         }
     }
@@ -426,13 +426,13 @@ internal class ScoreEntryPanel(
     private fun chooseRepeatMarks(measure: MasterBar, bar: Int) {
         val repeat = ScoreStructure.RepeatMarks(measure)
         val start = CheckBox(activity).apply {
-            text = "从这里开始反复"
+            text = activity.getString(R.string.entry_repeat_start)
             isChecked = repeat.start
         }
-        val passes = numberField(repeat.count, "演奏遍数")
+        val passes = numberField(repeat.count, activity.getString(R.string.entry_repeat_passes))
         val endings = (1..MasterBar.MaxAlternateEndings.toInt()).map { number ->
             CheckBox(activity).apply {
-                text = "第 $number 房"
+                text = activity.getString(R.string.entry_ending, number)
                 isChecked = (repeat.endings and (1 shl (number - 1))) != 0
             }
         }
@@ -440,20 +440,20 @@ internal class ScoreEntryPanel(
             isFocusableInTouchMode = true
             setPadding(dp(20), dp(6), dp(20), dp(12))
             addView(start)
-            addView(text("在结束小节填演奏遍数，填 0 可移除结束记号", 13f))
+            addView(text(activity.getString(R.string.entry_repeat_passes_help), 13f))
             addView(passes)
-            addView(text("指定在哪几遍演奏这一小节", 13f))
+            addView(text(activity.getString(R.string.entry_endings_help), 13f))
             for (pair in endings.chunked(2)) addView(row().apply {
                 for (choice in pair) addView(choice, LinearLayout.LayoutParams(0, dp(42), 1f))
             })
         }
-        val dialog = AlertDialog.Builder(activity).setTitle("第 ${bar + 1} 小节反复记号")
+        val dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.entry_bar_repeat, bar + 1))
             .setView(ScrollView(activity).apply { addView(form) })
-            .setNegativeButton("取消", null).setPositiveButton("应用", null).create()
+            .setNegativeButton(activity.getString(R.string.common_cancel), null).setPositiveButton(activity.getString(R.string.common_apply), null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 if (edit {
-                    val count = requireNotNull(passes.text.toString().toIntOrNull()) { "请输入演奏遍数。" }
+                    val count = requireNotNull(passes.text.toString().toIntOrNull()) { activity.getString(R.string.entry_repeat_passes_error) }
                     val mask = endings.withIndex().sumOf { (index, choice) -> if (choice.isChecked) 1 shl index else 0 }
                     editor.setRepeatMarks(bar, ScoreStructure.RepeatMarks(start.isChecked, count, mask))
                 }) dialog.dismiss()
@@ -463,11 +463,11 @@ internal class ScoreEntryPanel(
     }
 
     private fun chooseTuning(track: Int, staff: Int, current: alphaTab.model.Staff) {
-        val strings = current.tuning.mapIndexed { index, pitch -> numberField(pitch.toInt(), "第 ${index + 1} 弦") }
-        val capo = numberField(current.capo.toInt(), "变调夹品位")
-        numberDialog("调弦与变调夹", "调弦以 MIDI 音高输入，中音 C 为 60。变调夹填 0 表示移除。", strings + capo) {
-            val tuning = strings.map { requireNotNull(it.text.toString().toIntOrNull()) { "请填写每根弦的音高。" } }
-            val capoFret = requireNotNull(capo.text.toString().toIntOrNull()) { "请填写变调夹品位。" }
+        val strings = current.tuning.mapIndexed { index, pitch -> numberField(pitch.toInt(), activity.getString(R.string.entry_string_number, index + 1)) }
+        val capo = numberField(current.capo.toInt(), activity.getString(R.string.entry_capo))
+        numberDialog(activity.getString(R.string.entry_tuning), activity.getString(R.string.entry_tuning_help), strings + capo) {
+            val tuning = strings.map { requireNotNull(it.text.toString().toIntOrNull()) { activity.getString(R.string.entry_tuning_error) } }
+            val capoFret = requireNotNull(capo.text.toString().toIntOrNull()) { activity.getString(R.string.entry_capo_error) }
             editor.setTuning(track, staff, tuning, capoFret)
         }
     }
@@ -494,7 +494,7 @@ internal class ScoreEntryPanel(
         }
         val scroll = ScrollView(activity).apply { addView(form) }
         val dialog = AlertDialog.Builder(activity).setTitle(title).setView(scroll)
-            .setNegativeButton("取消", null).setPositiveButton("应用", null).create()
+            .setNegativeButton(activity.getString(R.string.common_cancel), null).setPositiveButton(activity.getString(R.string.common_apply), null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { if (edit(change)) dialog.dismiss() }
         }
@@ -505,31 +505,31 @@ internal class ScoreEntryPanel(
         val address = selected?.beat ?: return
         val barCount = resolve(address)?.voice?.bar?.staff?.bars?.length?.toInt() ?: return
         val lengths = (1..minOf(BasicScoreEditor.MAX_CLIPBOARD_BARS, barCount - address.bar)).toList()
-        AlertDialog.Builder(activity).setTitle("从第 ${address.bar + 1} 小节开始复制")
-            .setItems(lengths.map { "$it 个小节" }.toTypedArray()) { _, index ->
-                if (edit { editor.copyBars(address, lengths[index]); true }) message("已复制 ${lengths[index]} 个小节。")
-            }.setNegativeButton("取消", null).show()
+        AlertDialog.Builder(activity).setTitle(activity.getString(R.string.entry_copy_title, address.bar + 1))
+            .setItems(lengths.map { activity.resources.getQuantityString(R.plurals.entry_bar_count, it, it) }.toTypedArray()) { _, index ->
+                if (edit { editor.copyBars(address, lengths[index]); true }) message(activity.getString(R.string.entry_copied, lengths[index]))
+            }.setNegativeButton(activity.getString(R.string.common_cancel), null).show()
     }
 
     private fun pasteBars() {
         val address = selected?.beat ?: return
-        AlertDialog.Builder(activity).setTitle("从第 ${address.bar + 1} 小节开始粘贴？")
-            .setMessage("会替换目标谱表中对应的节拍声部，可撤销。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("粘贴") { _, _ -> edit { editor.pasteBars(address) } }.show()
+        AlertDialog.Builder(activity).setTitle(activity.getString(R.string.entry_paste_title, address.bar + 1))
+            .setMessage(activity.getString(R.string.entry_paste_message))
+            .setNegativeButton(activity.getString(R.string.common_cancel), null)
+            .setPositiveButton(activity.getString(R.string.entry_paste)) { _, _ -> edit { editor.pasteBars(address) } }.show()
     }
 
     private fun selectString() {
         val current = selected ?: return
         val count = resolve(current.beat)?.voice?.bar?.staff?.tuning?.length?.toInt() ?: return
-        AlertDialog.Builder(activity).setTitle("选择琴弦").setSingleChoiceItems(
-            (1..count).map { "第 $it 弦" }.toTypedArray(), count - current.string
+        AlertDialog.Builder(activity).setTitle(activity.getString(R.string.entry_choose_string_title)).setSingleChoiceItems(
+            (1..count).map { activity.getString(R.string.entry_string_number, it) }.toTypedArray(), count - current.string
         ) { dialog, index ->
             if (current.string != count - index) keyboard.clearDigits()
             selected = current.copy(string = count - index, note = null)
             refresh()
             dialog.dismiss()
-        }.setNegativeButton("取消", null).show()
+        }.setNegativeButton(activity.getString(R.string.common_cancel), null).show()
     }
 
     private fun toggleKeyboard() {
@@ -558,7 +558,7 @@ internal class ScoreEntryPanel(
 
     private fun writeAndAdvance(change: () -> Boolean): Boolean {
         if (!edit(change)) return false
-        if (!stayOnBeat.isChecked && !move(1)) message("已到谱尾，可在乐谱设置中添加小节。")
+        if (!stayOnBeat.isChecked && !move(1)) message(activity.getString(R.string.entry_end_of_score))
         return true
     }
 
@@ -573,14 +573,14 @@ internal class ScoreEntryPanel(
         val keypad = column().apply { setPadding(dp(15), 0, dp(15), dp(10)); addView(readout) }
         fun digit(cap: String) {
             value = when {
-                cap == "回删" -> value.dropLast(1)
+                cap == activity.getString(R.string.keypad_backspace) -> value.dropLast(1)
                 replace -> cap
                 else -> (value + cap).take(2)
             }
             replace = false
             readout.text = value.ifEmpty { "—" }
         }
-        for (caps in listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("0", "回删"))) {
+        for (caps in listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("0", activity.getString(R.string.keypad_backspace)))) {
             keypad.addView(row().apply {
                 for (cap in caps) addView(button(cap) { digit(cap) }, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
                     marginEnd = dp(4); bottomMargin = dp(4)
@@ -588,16 +588,16 @@ internal class ScoreEntryPanel(
             })
         }
         val stringNumber = resolve(current.beat)?.voice?.bar?.staff?.tuning?.length?.toInt()?.minus(current.string)?.plus(1)
-        val builder = AlertDialog.Builder(activity).setTitle(if (direct) "编辑品位 · 第 $stringNumber 弦" else "输入品位")
-            .setView(keypad).setNegativeButton("取消", null).setPositiveButton(if (direct) "保存" else "写入", null)
-        if (target != null) builder.setNeutralButton("技法", null)
+        val builder = AlertDialog.Builder(activity).setTitle(if (direct) activity.getString(R.string.entry_edit_fret_title, stringNumber) else activity.getString(R.string.edit_enter_fret))
+            .setView(keypad).setNegativeButton(activity.getString(R.string.common_cancel), null).setPositiveButton(if (direct) activity.getString(R.string.common_save) else activity.getString(R.string.keypad_commit), null)
+        if (target != null) builder.setNeutralButton(activity.getString(R.string.entry_technique), null)
         val dialog = builder.create()
         dialog.setOnShowListener {
             if (target != null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { chooseTechnique() }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val number = value.toIntOrNull()
                 if (number == null || number !in 0..BasicScoreEditor.MAX_FRET) {
-                    message("品位请输入 0–${BasicScoreEditor.MAX_FRET}。")
+                    message(activity.getString(R.string.edit_error_fret_range, BasicScoreEditor.MAX_FRET))
                 } else if (edit {
                     if (target == null) editor.putFret(current.beat, current.string, number)
                     else editor.updateFret(target, number)
@@ -610,7 +610,7 @@ internal class ScoreEntryPanel(
         dialog.setOnKeyListener { _, key, event ->
             if (event.action != KeyEvent.ACTION_DOWN) false
             else when {
-                key == KeyEvent.KEYCODE_DEL -> { digit("回删"); true }
+                key == KeyEvent.KEYCODE_DEL -> { digit(activity.getString(R.string.keypad_backspace)); true }
                 key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick(); true
                 }
@@ -628,7 +628,7 @@ internal class ScoreEntryPanel(
         var pitch = BasicScoreEditor.writtenPitch(note)
         val readout = text(pitchLabel(pitch), 26f).apply { gravity = Gravity.CENTER; minHeight = dp(54) }
         val form = column().apply { setPadding(dp(16), 0, dp(16), dp(8)); addView(readout) }
-        for ((down, up, step) in listOf(Triple("降半音", "升半音", 1), Triple("降八度", "升八度", 12))) {
+        for ((down, up, step) in listOf(Triple(activity.getString(R.string.entry_semitone_down), activity.getString(R.string.entry_semitone_up), 1), Triple(activity.getString(R.string.entry_octave_down), activity.getString(R.string.entry_octave_up), 12))) {
             form.addView(row().apply {
                 for ((caption, offset) in listOf(down to -step, up to step)) {
                     addView(button(caption) {
@@ -638,9 +638,9 @@ internal class ScoreEntryPanel(
                 }
             })
         }
-        val dialog = AlertDialog.Builder(activity).setTitle("编辑音高").setView(form)
-            .setNeutralButton("技法", null)
-            .setNegativeButton("取消", null).setPositiveButton("保存", null).create()
+        val dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.entry_edit_pitch)).setView(form)
+            .setNeutralButton(activity.getString(R.string.entry_technique), null)
+            .setNegativeButton(activity.getString(R.string.common_cancel), null).setPositiveButton(activity.getString(R.string.common_save), null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { chooseTechnique() }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -658,34 +658,34 @@ internal class ScoreEntryPanel(
         val current = selected ?: return
         val beat = resolve(current.beat) ?: return
         if (beat.hasTuplet) {
-            message("当前是连音组。可以录入品位或改为休止符。")
+            message(activity.getString(R.string.entry_tuplet_note))
             return
         }
         if (!ScoreRhythm.isRegular(beat)) {
-            message("请选择普通音符或休止符调整时值。")
+            message(activity.getString(R.string.entry_choose_regular))
             return
         }
         val durations = BasicScoreEditor.EDITABLE_DURATIONS
-        val names = listOf("全音符", "二分音符", "四分音符", "八分音符", "十六分音符", "三十二分音符", "六十四分音符")
+        val names = listOf(activity.getString(R.string.duration_whole), activity.getString(R.string.metronome_rhythm_half), activity.getString(R.string.metronome_rhythm_quarter), activity.getString(R.string.metronome_rhythm_eighth), activity.getString(R.string.metronome_rhythm_sixteenth), activity.getString(R.string.duration_32nd), activity.getString(R.string.duration_64th))
         val durationIndex = durations.indexOf(beat.duration)
         fun picker(description: String, options: List<String>, index: Int) = Spinner(activity).apply {
             contentDescription = description
             adapter = ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item, options)
             setSelection(index)
         }
-        val duration = picker("基础时值", names, durationIndex.takeIf { it >= 0 } ?: 2)
-        val dots = picker("附点", listOf("无附点", "单附点", "双附点"), beat.dots.toInt())
+        val duration = picker(activity.getString(R.string.entry_base_duration), names, durationIndex.takeIf { it >= 0 } ?: 2)
+        val dots = picker(activity.getString(R.string.entry_dots), listOf(activity.getString(R.string.entry_no_dot), activity.getString(R.string.entry_single_dot), activity.getString(R.string.entry_double_dot)), beat.dots.toInt())
         val form = column().apply {
             setPadding(dp(20), 0, dp(20), dp(10))
-            addView(text("基础时值", 13f))
+            addView(text(activity.getString(R.string.entry_base_duration), 13f))
             addView(duration, LinearLayout.LayoutParams(-1, dp(48)))
-            addView(text("附点", 13f))
+            addView(text(activity.getString(R.string.entry_dots), 13f))
             addView(dots, LinearLayout.LayoutParams(-1, dp(48)))
         }
         val canSplit = ScoreRhythm.tripletDuration(beat) != null
-        val builder = AlertDialog.Builder(activity).setTitle("节拍时值").setView(form)
-            .setNegativeButton("取消", null).setPositiveButton("应用", null)
-        if (canSplit) builder.setNeutralButton("划分三连音", null)
+        val builder = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.entry_beat_duration)).setView(form)
+            .setNegativeButton(activity.getString(R.string.common_cancel), null).setPositiveButton(activity.getString(R.string.common_apply), null)
+        if (canSplit) builder.setNeutralButton(activity.getString(R.string.edit_split_triplet), null)
         val dialog = builder.create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -707,7 +707,7 @@ internal class ScoreEntryPanel(
             for ((group, techniques) in options) {
                 add(group.label to null)
                 for (item in techniques) {
-                    add((if (ScoreTechniques.isApplied(note, item)) "${item.label} · 已应用" else item.label) to item)
+                    add((if (ScoreTechniques.isApplied(note, item)) activity.getString(R.string.entry_technique_applied, item.label) else item.label) to item)
                 }
             }
         }
@@ -715,8 +715,8 @@ internal class ScoreEntryPanel(
             override fun areAllItemsEnabled() = false
             override fun isEnabled(position: Int) = rows[position].second != null
         }
-        val dialog = AlertDialog.Builder(activity).setTitle("音符技法").setAdapter(adapter, null)
-            .setNegativeButton("返回", null).create()
+        val dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.entry_note_techniques)).setAdapter(adapter, null)
+            .setNegativeButton(activity.getString(R.string.common_back), null).create()
         dialog.setOnShowListener {
             dialog.listView.setOnItemClickListener { _, _, index, _ ->
                 val technique = rows[index].second
@@ -787,7 +787,7 @@ internal class ScoreEntryPanel(
     }.getOrNull()
 
     private fun edit(change: () -> Boolean): Boolean {
-        if (!ready) { message("乐谱正在更新，请稍候。"); return false }
+        if (!ready) { message(activity.getString(R.string.entry_score_updating)); return false }
         return try { change(); keyboard.clearDigits(); refresh(); true }
         catch (error: IllegalArgumentException) { message(error.userMessage(activity, R.string.error_edit_note)); false }
     }

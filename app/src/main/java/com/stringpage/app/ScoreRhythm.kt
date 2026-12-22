@@ -56,7 +56,7 @@ internal object ScoreRhythm {
                 }
             }
         }
-        require(remaining == 0) { "剩余时值无法用 GP 休止符准确表示。" }
+        require(remaining == 0) { appString(R.string.error_rest_unrepresentable) }
         return result
     }
 }

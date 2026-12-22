@@ -21,9 +21,9 @@ internal class WorkingProject(
         private set
     val ready get() = saved != null && requested.get() == written
     val status get() = when {
-        ready -> "本机已保存"
-        failure != null -> "保存失败"
-        else -> "保存中…"
+        ready -> appString(R.string.project_status_saved)
+        failure != null -> appString(R.string.project_status_failed)
+        else -> appString(R.string.project_status_saving)
     }
 
     fun request(): Long {

@@ -1,5 +1,7 @@
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import kotlin.math.pow
 
 /** GPRSE's single-channel 32-frame resampler. Float32 grouping is intentional:
@@ -17,7 +19,7 @@ class NativeResampler {
     internal fun isHistorySilent(): Boolean = previous.all { it == 0f }
 
     fun setRatio(value: Float) {
-        require(value.isFinite() && value in (1f / 256f)..32f) { "采样移调倍率超出范围。" }
+        require(value.isFinite() && value in (1f / 256f)..32f) { appString(R.string.error_resample_ratio) }
         ratio = value
     }
     fun setPitchSemitones(value: Float) {

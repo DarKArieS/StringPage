@@ -2,6 +2,8 @@
 
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import alphaTab.Settings
 import alphaTab.midi.ControllerType
 import alphaTab.midi.IMidiFileHandler
@@ -107,7 +109,7 @@ class ScorePerformance internal constructor(
             val programs = handler.programs.map { raw -> ProgramEvent(raw.track, raw.channel, raw.program,
                 raw.tick, tickToMs(tempos, raw.tick)) }.sortedBy { it.timeMs }
             val end = maxOf(handler.endTick, notes.maxOfOrNull { it.endTick } ?: 0.0)
-            require(end.isFinite() && end >= 0 && notes.size <= 200000) { "乐谱演奏事件过多。" }
+            require(end.isFinite() && end >= 0 && notes.size <= 200000) { appString(R.string.error_too_many_events) }
             return ScorePerformance(notes, pitches, controls, programs, tempos, bars, end, tickToMs(tempos, end), handler.shift)
         }
     }
@@ -123,8 +125,8 @@ class ScorePerformance internal constructor(
         var shift = 0.0; var endTick = 0.0
         private var events = 0
         private fun next() {
-            check(!cancelled() && !Thread.currentThread().isInterrupted) { "已取消准备。" }
-            require(++events <= 300000) { "演奏事件过多，请缩短反复段或乐谱。" }
+            check(!cancelled() && !Thread.currentThread().isInterrupted) { appString(R.string.error_preparation_cancelled) }
+            require(++events <= 300000) { appString(R.string.error_too_many_events_repeat) }
         }
         override fun addTimeSignature(tick: Double, timeSignatureNumerator: Double, timeSignatureDenominator: Double) { next() }
         override fun addRest(track: Double, tick: Double, channel: Double) { next() }

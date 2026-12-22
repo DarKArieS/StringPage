@@ -1,5 +1,7 @@
 package com.stringpage.app.pdf
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import kotlin.math.abs
 import kotlin.math.round
 
@@ -22,7 +24,7 @@ internal object PdfTabLayout {
 
     fun systems(geometry: PdfGeometry): List<List<PdfTabStaff>> {
         val marks = geometry.text.filter { it.text in PdfGeometry.TAB_CLEFS }.sortedBy { it.y }
-        pdfRequire(marks.isNotEmpty(), "没有找到可识别的 Guitar Pro 吉他或贝斯 TAB 谱。")
+        pdfRequire(marks.isNotEmpty(), R.string.pdf_error_no_tab)
         val rows = geometry.lines.asSequence().filter {
             abs(it.from.y - it.to.y) < 0.05 && abs(it.from.x - it.to.x) > 18
         }.map { round(it.from.y * 100) / 100 }.distinct().sorted().toList()
@@ -41,7 +43,7 @@ internal object PdfTabLayout {
                 val tab = (4..9).flatMap { count -> regular(nearby, count) }
                     .filter { abs(it.center - mark.y) < it.gap * 0.3 }
                     .maxByOrNull { it.rows.size }
-                    ?: throw PdfConversionException("无法确定 TAB 标记对应的弦线。")
+                    ?: throw PdfConversionException(appString(R.string.pdf_error_tab_strings))
                 val edges = measureEdges(geometry, mark, tab)
                 val clef = geometry.text.lastOrNull { span ->
                     span.text.length == 1 && span.text[0] in notationClefs &&
@@ -61,7 +63,7 @@ internal object PdfTabLayout {
             }
             val master = staves.first().edges
             pdfRequire(staves.all { staff -> staff.edges.size == master.size && staff.edges.zip(master).all { (a, b) -> abs(a - b) < 1.0 } },
-                "同一谱表的声部小节边界无法对齐。")
+                R.string.pdf_error_bar_alignment)
             staves
         }
     }
@@ -89,7 +91,7 @@ internal object PdfTabLayout {
             if (edges.isNotEmpty() && x - edges.last() < gap / 2) edges[edges.lastIndex] = x
             else edges.add(x)
         }
-        pdfRequire(edges.size > 1 && abs(edges.first() - mark.x) < gap * 2.2, "无法确定 TAB 谱的小节边界。")
+        pdfRequire(edges.size > 1 && abs(edges.first() - mark.x) < gap * 2.2, R.string.pdf_error_bar_edges)
         return edges
     }
 
@@ -110,7 +112,7 @@ internal object PdfTabLayout {
         val denominator = digits(bottom)
         pdfRequire(numerator != null && numerator in 1..32 && denominator in setOf(1, 2, 4, 8, 16, 32) &&
             abs(top.first().x - bottom.first().x) <= staff.gap * 2 &&
-            bottom.maxOf { it.y } - top.minOf { it.y } <= staff.gap * 2.8, "检测到无法确认的拍号。")
+            bottom.maxOf { it.y } - top.minOf { it.y } <= staff.gap * 2.8, R.string.pdf_error_meter)
         return PdfMeter(numerator!!, denominator!!)
     }
 }

@@ -1,5 +1,7 @@
 package com.stringpage.app.pdf
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import kotlin.math.abs
 
 internal fun pdfBeatsFit(beats: List<PdfTabBeat>, meter: PdfMeter): Boolean {
@@ -67,7 +69,7 @@ internal fun pdfLongestReadyRange(bars: List<PdfTabBar>, hasNotes: (Int) -> Bool
 }
 
 internal fun isPdfMeasureLengthIssue(issue: String, meter: PdfMeter) =
-    issue == "识别出的节奏未填满 $meter 小节" || issue == "音符与休止符不足或超过 $meter 小节"
+    issue == appString(R.string.pdf_issue_rhythm_short, meter) || issue == appString(R.string.pdf_issue_beats_mismatch, meter)
 
 /** A compact textual form for correcting the rhythm and fingering of one recognized measure. */
 internal object PdfTabCorrection {
@@ -115,7 +117,7 @@ internal object PdfTabCorrection {
 
     fun correct(original: PdfTabBar, strings: Int, text: String): PdfTabBar {
         val beats = parseBeats(original, strings, text)
-        pdfRequire(pdfBeatsFit(beats, original.meter), "音符与休止符的时值需要填满 ${original.meter} 小节。")
+        pdfRequire(pdfBeatsFit(beats, original.meter), R.string.pdf_correction_fill_bar, original.meter)
         return original.copy(beats = beats, issues = emptyList(), review = emptyList(), reviewRegions = emptyList())
     }
 
@@ -128,9 +130,9 @@ internal object PdfTabCorrection {
 
     fun parseBeats(original: PdfTabBar, strings: Int, text: String): List<PdfTabBeat> {
         val rows = text.lineSequence().map(String::trim).filter(String::isNotEmpty).take(65).toList()
-        pdfRequire(rows.size in 1..64, "请填写 1 到 64 个音符组或休止符。")
+        pdfRequire(rows.size in 1..64, R.string.pdf_correction_rows)
         return rows.mapIndexed { index, line ->
-            val fail = "第 ${index + 1} 行的时值或指法有误。"
+            val fail = appString(R.string.pdf_correction_row_invalid, index + 1)
             val cells = line.split(Regex("\\s+")).take(strings + 2)
             val length = duration.matchEntire(cells.first()) ?: throw PdfConversionException(fail)
             pdfRequire(cells.size in 2..strings + 1, fail)
@@ -169,15 +171,15 @@ internal object PdfTabCorrection {
                 note.copy(palmMute = muted, bend = bend, harmonic = harmonic, tied = tied || note.tied,
                     ghost = note.ghost && !tied)
             }
-            pdfRequire(notes.distinctBy { it.string }.size == notes.size, "第 ${index + 1} 行的一根弦上有多个音。")
-            pdfRequire(grace == null || notes.isNotEmpty() && index < rows.lastIndex, "装饰音需接到后面的主音。")
+            pdfRequire(notes.distinctBy { it.string }.size == notes.size, R.string.pdf_correction_row_string_clash, index + 1)
+            pdfRequire(grace == null || notes.isNotEmpty() && index < rows.lastIndex, R.string.pdf_correction_grace)
             val tremolo = length.groupValues[5].toIntOrNull()?.let { tremoloDivisions.indexOf(it) + 1 }
-            pdfRequire(tremolo == null || notes.isNotEmpty() && grace == null, "快速拨弦只能加在主音或和弦上。")
+            pdfRequire(tremolo == null || notes.isNotEmpty() && grace == null, R.string.pdf_correction_tremolo)
             val points = length.groupValues[6].takeIf(String::isNotEmpty)?.split('>')
                 ?.map { (it.toDouble() * 4).toInt() }.orEmpty()
             val whammy = points.takeIf { it.isNotEmpty() }?.let {
                 pdfRequire(notes.any { !it.dead } && grace == null && it.any { point -> point != 0 } &&
-                    it.all { point -> point in -24..24 }, "颤音杆需加在主音或和弦上，音高偏移范围为 −6 到 6 个全音。")
+                    it.all { point -> point in -24..24 }, R.string.pdf_correction_whammy)
                 PdfWhammy(it.first(), it.last(), if (it.size == 3) it[1] else null)
             }
             PdfTabBeat(length.groupValues[1].toInt(), notes.sortedBy { it.string },

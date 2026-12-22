@@ -39,7 +39,7 @@ internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArr
             val info = tracks[index].playbackInfo
             if (solo) info.isSolo else !info.isMute
         }.toSet()
-        require(audible.isNotEmpty()) { "请至少保留一个可播放声部。" }
+        require(audible.isNotEmpty()) { appString(R.string.error_amp_no_tracks) }
         val router = PracticeToneMidi(score)
         val guitars = audible.filter { router.canChooseTone(it) && (effectTracks == null || it in effectTracks) }
         val accompaniment = audible - guitars.toSet()
@@ -49,7 +49,7 @@ internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArr
             val pitch = if (index < configured.length) configured[index] else -tracks[index].staves[0].transpositionPitch
             for (channel in route.all) pitches.set(channel, pitch)
         }
-        fun checkActive() = check(!cancelled() && !Thread.currentThread().isInterrupted) { "已取消准备。" }
+        fun checkActive() = check(!cancelled() && !Thread.currentThread().isInterrupted) { appString(R.string.error_preparation_cancelled) }
         checkActive()
         val json = checkNotNull(JsonConverter.scoreToJsObject(score))
         json.delete("backingtrack")
@@ -71,7 +71,7 @@ internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArr
                 val file = File.createTempFile("amp-dry-", ".pcm", directory).also(files::add)
                 val stem = writeStem(selectMidi(midi, slots, cleanDry), pitches, transpose, file) { frames ->
                     checkActive()
-                    require(totalFrames + frames <= maximumFrames) { "音箱干声需要更多可用空间，请减少参与播放的声部。" }
+                    require(totalFrames + frames <= maximumFrames) { appString(R.string.error_amp_no_space) }
                 }
                 totalFrames += stem.frames
                 progress(files.size * 100 / stemCount)
@@ -141,7 +141,7 @@ internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArr
                 checkActive(frames)
                 output.write(block, length / 2)
             }
-            require(frames > 0) { "这份谱子没有可准备的音频。" }
+            require(frames > 0) { appString(R.string.error_amp_no_audio) }
             return output.stem()
         }
     }

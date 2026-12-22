@@ -2,6 +2,8 @@
 
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import alphaTab.model.Score
 import com.stringpage.app.GeneratedGpZip
 import java.io.ByteArrayInputStream
@@ -22,7 +24,7 @@ object GpPlayingStyleExport {
     fun restore(score: Score, generated: ByteArray): ByteArray {
         val properties = GpRseProperties.get(score)
         require(properties == null || !properties.hasGpif || properties.tracks.size == score.tracks.length.toInt()) {
-            "原谱音源设置与当前声部数量不一致，无法保留演奏风格。"
+            appString(R.string.error_rse_style_tracks_mismatch)
         }
         val output = ByteArrayOutputStream()
         var updated = false
@@ -51,7 +53,7 @@ object GpPlayingStyleExport {
                     target.closeEntry()
             }
         }
-        require(updated) { "导出文件缺少 GPIF。" }
+        require(updated) { appString(R.string.error_export_missing_gpif) }
         return output.toByteArray()
     }
 

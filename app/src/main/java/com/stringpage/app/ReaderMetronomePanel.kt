@@ -24,14 +24,14 @@ internal class ReaderMetronomePanel(context: Context, private val practice: Play
         setSingleLine()
         gravity = Gravity.CENTER
         textSize = 16f
-        contentDescription = "自定义节拍器 BPM，20 到 300"
+        contentDescription = context.getString(R.string.metronome_bpm_description)
         background = AppUi.surface(context, AppUi.control, 8, AppUi.line)
         setOnEditorActionListener { _, action, _ -> (action == EditorInfo.IME_ACTION_DONE).also { if (it) applyBpm() } }
     }
-    private val applyButton: Button = button("设定 BPM") { applyBpm() }
-    private val follow = button("跟随乐谱") { practice.setMetronomeBpm(null) }
+    private val applyButton: Button = button(context.getString(R.string.metronome_set_bpm)) { applyBpm() }
+    private val follow = button(context.getString(R.string.metronome_follow_score)) { practice.setMetronomeBpm(null) }
     private val rhythms = Spinner(context).apply {
-        contentDescription = "节拍器节奏"
+        contentDescription = context.getString(R.string.metronome_rhythm_description)
         adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, MetronomeRhythm.entries.map { it.label })
         background = AppUi.surface(context, AppUi.control, 8, AppUi.line)
         setPadding(dp(10), 0, dp(10), 0)
@@ -45,7 +45,7 @@ internal class ReaderMetronomePanel(context: Context, private val practice: Play
     private val volumeLabel = TextView(context).apply { textSize = 13f; setTextColor(AppUi.muted) }
     private val volume = SeekBar(context).apply {
         max = 100
-        contentDescription = "节拍器音量"
+        contentDescription = context.getString(R.string.metronome_volume_description)
         setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar?, value: Int, user: Boolean) {
                 if (user) practice.setMetronomeVolume(value / 100.0)
@@ -74,14 +74,14 @@ internal class ReaderMetronomePanel(context: Context, private val practice: Play
 
     fun refresh() {
         val state = practice.metronomeUi()
-        val status = if (state.enabled) "开 · ${state.bpm} BPM" else "关"
-        toggle.text = "节拍器 $status"
+        val status = if (state.enabled) context.getString(R.string.metronome_status_on, state.bpm) else context.getString(R.string.metronome_status_off)
+        toggle.text = context.getString(R.string.metronome_panel_toggle, status)
         toggle.isSelected = state.enabled
-        toggle.contentDescription = "节拍器 $status，点击${if (state.enabled) "关闭" else "开启"}"
+        toggle.contentDescription = context.getString(if (state.enabled) R.string.metronome_panel_toggle_on_description else R.string.metronome_panel_toggle_off_description, status)
         toggle.setCompoundDrawablesWithIntrinsicBounds(AppUi.icon(context, if (state.enabled) "check" else "tempo", AppUi.accent, 17), null, null, null)
-        follow.text = if (state.fixed == null) "✓ 跟随乐谱" else "跟随乐谱"
+        follow.text = if (state.fixed == null) context.getString(R.string.metronome_follow_score_selected) else context.getString(R.string.metronome_follow_score)
         follow.isSelected = state.fixed == null
-        applyButton.text = if (state.fixed != null) "✓ 固定 BPM" else "设定 BPM"
+        applyButton.text = if (state.fixed != null) context.getString(R.string.metronome_fixed_bpm_selected) else context.getString(R.string.metronome_set_bpm)
         applyButton.isSelected = state.fixed != null
         val applied = state.fixed != displayedFixed
         if (applied || (!bpm.hasFocus() && displayedBpm != state.bpm)) {
@@ -90,7 +90,7 @@ internal class ReaderMetronomePanel(context: Context, private val practice: Play
         displayedFixed = state.fixed
         displayedBpm = state.bpm
         if (rhythms.selectedItemPosition != state.rhythm.ordinal) rhythms.setSelection(state.rhythm.ordinal)
-        volumeLabel.text = "节拍器音量 ${state.volume}%"
+        volumeLabel.text = context.getString(R.string.metronome_volume, state.volume)
         volume.progress = state.volume
         volume.isEnabled = state.enabled
     }
@@ -98,7 +98,7 @@ internal class ReaderMetronomePanel(context: Context, private val practice: Play
     private fun applyBpm() {
         val value = bpm.text.toString().toIntOrNull()
         if (value == null || value !in MetronomeSettings.bpmRange) {
-            bpm.error = "请输入 20–300 的整数"
+            bpm.error = context.getString(R.string.metronome_bpm_error)
         } else if (practice.setMetronomeBpm(value)) bpm.clearFocus()
     }
 

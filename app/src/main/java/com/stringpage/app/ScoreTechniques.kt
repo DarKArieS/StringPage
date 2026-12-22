@@ -47,7 +47,7 @@ internal object ScoreTechniques {
             Technique.LetRing -> note.isLetRing = enable
             Technique.Ghost -> note.isGhost = enable
             Technique.Dead -> {
-                require(!enable || connectedNotes(note).isEmpty()) { "请先移除音符的连接奏法。" }
+                require(!enable || connectedNotes(note).isEmpty()) { appString(R.string.error_tech_remove_connection) }
                 note.isDead = enable
             }
             Technique.Staccato -> {
@@ -69,7 +69,7 @@ internal object ScoreTechniques {
             Technique.NaturalHarmonic -> setHarmonic(note, if (enable) HarmonicType.Natural else HarmonicType.None)
             Technique.OctaveHarmonic -> setHarmonic(note, if (enable) HarmonicType.Artificial else HarmonicType.None)
             Technique.LeftHandTap -> {
-                require(!enable || !note.isDead) { "请先移除消音，再添加点弦。" }
+                require(!enable || !note.isDead) { appString(R.string.error_tech_dead_tap) }
                 note.isLeftHandTapped = enable
                 GpRseProperties.updateEditedConnection(note) { it.copy(leftHandTapped = enable) }
             }
@@ -85,8 +85,8 @@ internal object ScoreTechniques {
     }
 
     private fun setHarmonic(note: Note, type: HarmonicType) {
-        require(!note.isTieOrigin && !note.isTieDestination) { "请先移除延音线，再修改泛音。" }
-        require(type == HarmonicType.None || !note.isDead) { "请先移除消音，再添加泛音。" }
+        require(!note.isTieOrigin && !note.isTieDestination) { appString(R.string.error_tech_tie_harmonic) }
+        require(type == HarmonicType.None || !note.isDead) { appString(R.string.error_tech_dead_harmonic) }
         note.harmonicType = type
         note.harmonicValue = when (type) {
             HarmonicType.Natural -> note.fret
@@ -97,13 +97,13 @@ internal object ScoreTechniques {
     }
 
     private fun requireNaturalNode(note: Note) {
-        require(note.harmonicPitch > 0.0) { "请选择有自然泛音的触弦位置，例如第 5、7 或 12 品。" }
+        require(note.harmonicPitch > 0.0) { appString(R.string.error_tech_natural_harmonic) }
     }
 
     private fun connectTie(note: Note) {
         val next = nextNote(note)
-        require(note.fret == next.fret && note.realValue == next.realValue) { "延音线需要下一拍同弦、同品、同音高的音符。" }
-        require(!next.hasBend) { "请先处理目标音符的推弦，再添加延音线。" }
+        require(note.fret == next.fret && note.realValue == next.realValue) { appString(R.string.error_tech_tie_target) }
+        require(!next.hasBend) { appString(R.string.error_tech_tie_bend) }
         note.tieDestination = next
         next.tieOrigin = note
         next.isTieDestination = true
@@ -112,7 +112,7 @@ internal object ScoreTechniques {
 
     private fun connectHammerPull(note: Note) {
         val next = nextNote(note)
-        require(note.fret != next.fret) { "击勾弦需要下一拍同弦、不同品位的音符。" }
+        require(note.fret != next.fret) { appString(R.string.error_tech_hammer_target) }
         note.isHammerPullOrigin = true
         note.hammerPullDestination = next
         next.hammerPullOrigin = note
@@ -124,12 +124,12 @@ internal object ScoreTechniques {
         val current = note.beat
         val next = current.nextBeat?.takeIf { !it.isEmpty && it.graceType == GraceType.None }
             ?.notes?.firstOrNull { it.isStringed && it.string == note.string }
-        require(next != null && current.graceType == GraceType.None) { "请在下一拍同一根弦上输入目标音符。" }
-        require(!note.isDead && !next.isDead) { "连接奏法需要两个有音高的音符。" }
+        require(next != null && current.graceType == GraceType.None) { appString(R.string.error_tech_enter_target) }
+        require(!note.isDead && !next.isDead) { appString(R.string.error_tech_pitched) }
         require(!note.isTieOrigin && !note.isHammerPullOrigin &&
             (replacingSlide || note.slideTarget == null) && !next.isTieDestination &&
             next.hammerPullOrigin == null && (next.slideOrigin == null || replacingSlide && next.slideOrigin === note)) {
-            "已有连接奏法，请先移除再改用其他奏法。"
+            appString(R.string.error_tech_existing_connection)
         }
         return next
     }
@@ -137,7 +137,7 @@ internal object ScoreTechniques {
     private fun setSlideOut(note: Note, type: SlideOutType) {
         val next = if (type == SlideOutType.Shift || type == SlideOutType.Legato) {
             nextNote(note, replacingSlide = true).also {
-                require(note.fret != it.fret) { "滑音需要下一拍同弦、不同品位的音符。" }
+                require(note.fret != it.fret) { appString(R.string.error_tech_slide_target) }
             }
         } else null
         note.slideTarget?.slideOrigin = null
@@ -164,7 +164,7 @@ internal object ScoreTechniques {
     }
 
     private fun setBend(note: Note, value: Double?) {
-        require(!note.isTieDestination && !note.isTieOrigin) { "此推弦工具适用于单独的音符。" }
+        require(!note.isTieDestination && !note.isTieOrigin) { appString(R.string.error_tech_bend_single) }
         note.bendPoints = null
         note.maxBendPoint = null
         note.bendType = BendType.None

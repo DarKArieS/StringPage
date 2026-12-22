@@ -1,5 +1,7 @@
 package com.stringpage.app.pdf
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import kotlin.math.abs
 
 /** Reads the page tree, fonts and page graphics needed by the vector TAB recognizer. */
@@ -21,7 +23,7 @@ internal class VectorPdf(bytes: ByteArray) {
     init {
         val catalog = dictionary(pdf.root)
         collectPages(reference(catalog["Pages"]), null, null, null, null, 0, HashSet())
-        pdfRequire(pages.isNotEmpty(), "PDF 中没有可读取的页面。")
+        pdfRequire(pages.isNotEmpty(), R.string.pdf_error_no_pages)
     }
 
     private fun collectPages(
@@ -40,27 +42,27 @@ internal class VectorPdf(bytes: ByteArray) {
                 collectPages(reference(child), pageResources, media, crop, pageRotation, depth + 1, seen)
             }
             "Page" -> {
-                pdfRequire(pages.size < MAX_PAGES, "PDF 超过 200 页，请先拆分文件。")
+                pdfRequire(pages.size < MAX_PAGES, R.string.pdf_error_too_many_pages)
                 pdfRequire(media != null && pageResources != null)
                 val angle = Math.floorMod(pageRotation ?: 0, 360)
-                pdfRequire(angle % 90 == 0, "PDF 的页面旋转角度无效。")
+                pdfRequire(angle % 90 == 0, R.string.pdf_error_rotation)
                 val bounds = if (crop == null) media!! else crop.intersect(media!!)
-                    ?: throw PdfConversionException("PDF 页面裁切范围无效。")
+                    ?: throw PdfConversionException(appString(R.string.pdf_error_crop))
                 pages.add(Page(pageResources!!, node["Contents"], bounds, angle))
             }
-            else -> throw PdfConversionException("PDF 的页目录无效。")
+            else -> throw PdfConversionException(appString(R.string.pdf_error_page_tree))
         }
     }
 
     fun geometry(index: Int, collectInkOutlines: Boolean = false): PdfGeometry {
         val page = pages[index]
-        val content = page.contents ?: throw PdfConversionException("这一页没有谱面内容。")
+        val content = page.contents ?: throw PdfConversionException(appString(R.string.pdf_error_page_empty))
         val refs = if (resolve(content) is List<*>) list(content).map(::reference) else listOf(reference(content))
         pdfRequire(refs.size in 1..24)
         val output = StringBuilder()
         for (ref in refs) {
             val decoded = pdf.stream(ref)
-            pdfRequire(output.length + decoded.size <= PdfObjects.MAX_STREAM_BYTES, "页面过于复杂，请缩小识别范围。")
+            pdfRequire(output.length + decoded.size <= PdfObjects.MAX_STREAM_BYTES, R.string.pdf_error_page_complex)
             output.append(decoded.toString(Charsets.ISO_8859_1)).append('\n')
         }
         val bounds = page.bounds
@@ -106,18 +108,18 @@ internal class VectorPdf(bytes: ByteArray) {
     }
 
     private fun reference(value: Any?): Ref =
-        value as? Ref ?: throw PdfConversionException("PDF 文件引用损坏。")
+        value as? Ref ?: throw PdfConversionException(appString(R.string.pdf_error_ref))
 
     private fun resolve(value: Any?): Any? = pdf.resolve(value)
 
     private fun dictionary(value: Any?): Dictionary =
-        resolve(value) as? Dictionary ?: throw PdfConversionException("PDF 字典无效。")
+        resolve(value) as? Dictionary ?: throw PdfConversionException(appString(R.string.pdf_error_dictionary))
 
     private fun list(value: Any?): List<*> =
-        resolve(value) as? List<*> ?: throw PdfConversionException("PDF 列表无效。")
+        resolve(value) as? List<*> ?: throw PdfConversionException(appString(R.string.pdf_error_list))
 
     private fun number(value: Any?): Double =
-        value as? Double ?: throw PdfConversionException("PDF 数值无效。")
+        value as? Double ?: throw PdfConversionException(appString(R.string.pdf_error_number))
 
     private fun readFont(ref: Ref): PdfFont? {
         val font = dictionary(ref)
@@ -177,7 +179,7 @@ private object UnicodeMap {
                             pdfRequire(initial + end - start <= 65535)
                             for (code in start..end) result[code] = (initial + code - start).toChar().toString()
                         }
-                        else -> throw PdfConversionException("PDF 的字符编码不受支持。")
+                        else -> throw PdfConversionException(appString(R.string.pdf_error_encoding))
                     }
                 }
             }
@@ -187,13 +189,13 @@ private object UnicodeMap {
     }
 
     private fun cid(value: Any?): Int {
-        val hex = (value as? Hex)?.value ?: throw PdfConversionException("PDF 中的字符映射无效。")
+        val hex = (value as? Hex)?.value ?: throw PdfConversionException(appString(R.string.pdf_error_cmap))
         return hex.toIntOrNull(16)?.takeIf { it in 0..65535 }
-            ?: throw PdfConversionException("PDF 的字符编码不受支持。")
+            ?: throw PdfConversionException(appString(R.string.pdf_error_encoding))
     }
 
     private fun unicode(value: Any?): String {
-        val hex = (value as? Hex)?.value ?: throw PdfConversionException("PDF 中的字符映射无效。")
+        val hex = (value as? Hex)?.value ?: throw PdfConversionException(appString(R.string.pdf_error_cmap))
         pdfRequire(hex.length in 4..16 && hex.length % 4 == 0)
         return hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray().toString(Charsets.UTF_16BE)
     }
@@ -315,11 +317,11 @@ private class PdfClip(val rectangles: List<PdfBox>) {
     fun contains(point: PdfPoint) = rectangles.any { it.contains(point) }
     fun within(bounds: PdfBox) = PdfClip(rectangles.mapNotNull { it.intersect(bounds) })
     fun within(region: List<PdfBox>): PdfClip {
-        pdfRequire(region.size <= MAX_CLIP_RECTANGLES, "PDF 裁切区域过于复杂。")
+        pdfRequire(region.size <= MAX_CLIP_RECTANGLES, R.string.pdf_error_clip)
         val intersection = ArrayList<PdfBox>()
         for (old in rectangles) {
             region.mapNotNullTo(intersection, old::intersect)
-            pdfRequire(intersection.size <= MAX_CLIP_RECTANGLES, "PDF 裁切区域过于复杂。")
+            pdfRequire(intersection.size <= MAX_CLIP_RECTANGLES, R.string.pdf_error_clip)
         }
         return PdfClip(intersection)
     }
@@ -355,7 +357,7 @@ private class PdfDrawingReader(
     private var textSize = 0.0
 
     fun read(content: String) {
-        pdfRequire(content.length <= PdfObjects.MAX_STREAM_BYTES - page.decodedBytes, "页面过于复杂，请缩小识别范围。")
+        pdfRequire(content.length <= PdfObjects.MAX_STREAM_BYTES - page.decodedBytes, R.string.pdf_error_page_complex)
         page.decodedBytes += content.length
         val reader = PdfTokens(content)
         val operands = ArrayList<Any>()
@@ -369,20 +371,20 @@ private class PdfDrawingReader(
                 operands.add(next)
             }
             pdfRequire(result.lines.size + result.dashes.size + result.curves.size +
-                result.closedCurves.size + result.filledArcs.size + result.fills.size + result.inkOutlines.size + result.text.size + points.size < 40_000, "PDF 页面元素过多。")
+                result.closedCurves.size + result.filledArcs.size + result.fills.size + result.inkOutlines.size + result.text.size + points.size < 40_000, R.string.pdf_error_too_many_elements)
         }
         flushText()
-        pdfRequire(stack.isEmpty(), "PDF 页面绘制指令不完整。")
+        pdfRequire(stack.isEmpty(), R.string.pdf_error_drawing_incomplete)
     }
 
     private fun command(operator: String, args: List<Any>) {
         fun n(index: Int): Double = args.getOrNull(index) as? Double
-            ?: throw PdfConversionException("PDF 页面绘制参数无效。")
+            ?: throw PdfConversionException(appString(R.string.pdf_error_drawing_operand))
         fun transform() = Matrix(n(0), n(1), n(2), n(3), n(4), n(5))
         fun p(index: Int) = graphics.matrix.point(n(index), n(index + 1))
         when (operator) {
             "q" -> { pdfRequire(stack.size < 64); stack.addLast(graphics) }
-            "Q" -> { flushText(); graphics = stack.removeLastOrNull() ?: throw PdfConversionException("PDF 页面绘制栈无效。") }
+            "Q" -> { flushText(); graphics = stack.removeLastOrNull() ?: throw PdfConversionException(appString(R.string.pdf_error_drawing_stack)) }
             "cm" -> { flushText(); graphics = graphics.copy(matrix = graphics.matrix.after(transform())) }
             "d" -> graphics = graphics.copy(dashed = (args.firstOrNull() as? List<*>)?.isNotEmpty() == true)
             "rg", "g", "sc", "scn" -> graphics = graphics.copy(darkFill = args.filterIsInstance<Double>().let {
@@ -402,7 +404,7 @@ private class PdfDrawingReader(
             "h" -> closePath()
             "c", "v", "y" -> {
                 val end = p(if (operator == "c") 4 else 2)
-                val start = currentPoint ?: throw PdfConversionException("PDF 路径缺少起点。")
+                val start = currentPoint ?: throw PdfConversionException(appString(R.string.pdf_error_path_start))
                 val control1 = if (operator == "v") start else p(0)
                 val control2 = when (operator) { "v" -> p(0); "y" -> end; else -> p(2) }
                 curves.add(PdfCurve(start, control1, control2, end))
@@ -455,8 +457,8 @@ private class PdfDrawingReader(
         }
         val clip = parentClip.within(matrix.bounds(form.bounds))
         if (clip.empty) return
-        pdfRequire(page.activeForms.size < 16 && page.activeForms.add(form.ref), "PDF 绘图包含循环引用或嵌套层级过多。")
-        pdfRequire(++page.formCount <= 1024, "PDF 页面嵌套绘图过多。")
+        pdfRequire(page.activeForms.size < 16 && page.activeForms.add(form.ref), R.string.pdf_error_form_cycle)
+        pdfRequire(++page.formCount <= 1024, R.string.pdf_error_form_count)
         try {
             flushText()
             val childGraphics = graphics.copy(matrix = matrix, clip = clip, formScale = matrix.uniformScale())
@@ -475,7 +477,7 @@ private class PdfDrawingReader(
         val hex = (value as? Hex)?.value ?: return
         pdfRequire(hex.length % 4 == 0 && fontSize in 0.01..512.0)
         for (i in hex.indices step 4) {
-            val code = hex.substring(i, i + 4).toIntOrNull(16) ?: throw PdfConversionException("PDF 字符编码无效。")
+            val code = hex.substring(i, i + 4).toIntOrNull(16) ?: throw PdfConversionException(appString(R.string.pdf_error_char_code))
             val advance = (selected.widths[code] ?: selected.defaultWidth) * fontSize / 1000.0
             val matrix = graphics.matrix.after(textMatrix)
             val start = matrix.point(0.0, 0.0)
@@ -516,7 +518,7 @@ private class PdfDrawingReader(
         firstPoint = point
     }
     private fun line(point: PdfPoint) {
-        val start = currentPoint ?: throw PdfConversionException("PDF 路径缺少起点。")
+        val start = currentPoint ?: throw PdfConversionException(appString(R.string.pdf_error_path_start))
         segments.add(PdfLine(start, point))
         points.add(point)
         currentPoint = point
@@ -587,7 +589,7 @@ private class PdfDrawingReader(
                 winding += delta
                 if (before && !filled()) {
                     regions.add(PdfBox(left, top, x, bottom))
-                    pdfRequire(regions.size <= MAX_CLIP_RECTANGLES, "PDF 裁切区域过于复杂。")
+                    pdfRequire(regions.size <= MAX_CLIP_RECTANGLES, R.string.pdf_error_clip)
                 }
                 if (!before && filled()) left = x
             }
@@ -633,7 +635,7 @@ private class PdfDrawingReader(
         val lines = if (graphics.dashed) result.dashes else result.lines
         for (segment in segments) {
             lines.addAll(segment.visibleParts(clip))
-            pdfRequire(lines.size < 40_000, "PDF 页面元素过多。")
+            pdfRequire(lines.size < 40_000, R.string.pdf_error_too_many_elements)
         }
         curves.filterTo(result.curves) { clip.contains(it.from) && clip.contains(it.to) }
         if (curves.size == 4 && segments.isEmpty() && curves.first().from == curves.last().to &&

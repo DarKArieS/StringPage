@@ -25,8 +25,8 @@ internal object ScorePrintExport {
     data class Options(val paper: Paper, val tracks: List<Int>, val bars: IntRange, val profile: StaveProfile)
 
     fun write(context: Context, score: Score, options: Options, output: OutputStream, cancelled: () -> Boolean = { false }) {
-        require(options.tracks.isNotEmpty() && options.tracks.all { it in 0 until score.tracks.length.toInt() }) { "请选择要打印的轨道。" }
-        require(!options.bars.isEmpty() && options.bars.first >= 1 && options.bars.last <= score.masterBars.length) { "请选择有效的小节范围。" }
+        require(options.tracks.isNotEmpty() && options.tracks.all { it in 0 until score.tracks.length.toInt() }) { appString(R.string.error_print_no_tracks) }
+        require(!options.bars.isEmpty() && options.bars.first >= 1 && options.bars.last <= score.masterBars.length) { appString(R.string.error_print_range) }
         val settings = Settings().apply {
             // A lightweight initial canvas keeps the renderer independent of
             // the reader view's native Skia initialization.
@@ -53,7 +53,7 @@ internal object ScorePrintExport {
         json.delete("backingtrack")
         val copy = JsonConverter.jsObjectToScore(json, settings)
         val frettedTracks = options.tracks.filter { track -> copy.tracks[track].staves.any { it.tuning.length > 0 && !it.isPercussion } }
-        require(options.profile != StaveProfile.Tab || frettedTracks.isNotEmpty()) { "所选轨道没有六线谱，请选择五线谱。" }
+        require(options.profile != StaveProfile.Tab || frettedTracks.isNotEmpty()) { appString(R.string.error_print_no_tab) }
         val selected = if (options.profile == StaveProfile.Tab) frettedTracks else options.tracks
         for (index in selected) for (staff in copy.tracks[index].staves) {
             staff.showStandardNotation = options.profile != StaveProfile.Tab
@@ -94,7 +94,7 @@ internal object ScorePrintExport {
                 }
                 renderer.error.on { failure = it }
                 renderer.partialRenderFinished.on { segment ->
-                    check(!cancelled()) { "已取消导出。" }
+                    check(!cancelled()) { appString(R.string.error_export_cancelled) }
                     val rendered = segment.renderResult as? NotationPrintCanvas.Segment ?: return@on
                     val picture = rendered.picture
                     if (segment.height <= 0.0 || segment.width <= 0.0) return@on
@@ -125,9 +125,9 @@ internal object ScorePrintExport {
                 try {
                     renderer.renderScore(copy, trackIndices)
                     failure?.let { throw it }
-                    require(pageNumber > 0) { "所选范围没有可打印的谱面。" }
+                    require(pageNumber > 0) { appString(R.string.error_print_empty) }
                 } finally { finishPage() }
-                check(!cancelled()) { "已取消导出。" }
+                check(!cancelled()) { appString(R.string.error_export_cancelled) }
                 document.writeTo(output)
             } finally { document.close() }
         } finally { renderer.destroy() }

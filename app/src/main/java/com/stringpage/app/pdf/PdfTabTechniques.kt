@@ -1,5 +1,7 @@
 package com.stringpage.app.pdf
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import kotlin.math.abs
 
 internal enum class PdfSlideIn { BELOW, ABOVE }
@@ -77,7 +79,7 @@ internal object PdfTabTechniques {
             if (label != null) marked.remove(label)
             origin.note = origin.note.copy(slideOut = if (label != null || slur) PdfSlideOut.LEGATO else PdfSlideOut.SHIFT)
         }
-        if (marked.isNotEmpty()) review.add("有滑音的起止音需核对")
+        if (marked.isNotEmpty()) review.add(appString(R.string.pdf_review_slide))
     }
 
     private fun hammerPull(g: PdfGeometry, gap: Double, anchors: List<PdfTabAnchor>, annotations: List<PdfText>, review: MutableSet<String>) {
@@ -95,7 +97,7 @@ internal object PdfTabTechniques {
                             (a.line - arc.from.y) / gap in 0.18..0.92 && abs(arc.control1.y - mark.y) < gap * 0.85
                     }
             }.singleOrNull()
-            if (pair == null) review.add("有击弦或勾弦的起止音需核对")
+            if (pair == null) review.add(appString(R.string.pdf_review_hammer))
             else pair.first.note = pair.first.note.copy(hammerPull = true)
         }
     }
@@ -117,7 +119,7 @@ internal object PdfTabTechniques {
                 val x = notes.first().stem.x
                 if (runs.none { x in (it.start - gap * 0.2)..(it.end - gap * 0.32) }) continue
                 if (notes.size == 1) notes.first().note = notes.first().note.copy(vibrato = effect)
-                else review.add("和弦中的揉弦弦号需核对")
+                else review.add(appString(R.string.pdf_review_chord_vibrato))
             }
         }
     }

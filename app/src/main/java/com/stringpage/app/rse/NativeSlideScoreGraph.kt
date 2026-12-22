@@ -1,6 +1,8 @@
 @file:OptIn(kotlin.contracts.ExperimentalContracts::class, ExperimentalUnsignedTypes::class)
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import alphaTab.model.Beat
 import alphaTab.model.Note
 import alphaTab.model.Score
@@ -56,7 +58,7 @@ class NativeSlideScoreGraph(score: Score) {
             for(beat in voice.beats) for(note in beat.notes) {
                 val original=GpRseProperties.original(note)
                 if(!nodes.containsKey(original)) {
-                    require(source.size < 200000) { "乐谱的演奏音符过多。" }
+                    require(source.size < 200000) { appString(R.string.error_too_many_notes) }
                     source.add(original);nodes[original]=create(original)
                 }
             }

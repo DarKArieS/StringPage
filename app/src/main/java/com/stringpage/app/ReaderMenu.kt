@@ -67,13 +67,13 @@ internal class ReaderMenu(private val context: Context) {
 
         fun render(subpage: Action? = null, previousScroll: Int = 0) {
             content.removeAllViews()
-            ViewCompat.setAccessibilityPaneTitle(scroll, subpage?.label ?: "更多")
+            ViewCompat.setAccessibilityPaneTitle(scroll, subpage?.label ?: context.getString(R.string.common_more))
             fun select(action: Action) {
                 if (action.children.isNotEmpty()) render(action, scroll.scrollY)
                 else { window.dismiss(); action.run() }
             }
             if (subpage != null) {
-                content.addView(row(Action("返回", "back")) { render(previousScroll = previousScroll) })
+                content.addView(row(Action(context.getString(R.string.common_back), "back")) { render(previousScroll = previousScroll) })
                 content.addView(heading(subpage.label))
                 subpage.children.forEach { content.addView(row(it) { select(it) }) }
             } else {

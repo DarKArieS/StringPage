@@ -1,6 +1,8 @@
 @file:OptIn(kotlin.contracts.ExperimentalContracts::class, ExperimentalUnsignedTypes::class)
 package com.stringpage.app.pdf
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import alphaTab.Settings
 import alphaTab.collections.DoubleList
 import alphaTab.model.Automation
@@ -29,17 +31,17 @@ internal object PdfTabGp {
         64 to Duration.SixtyFourth)
 
     fun encode(title: String, bpm: Int, bars: List<PdfTabBar>): ByteArray = encodeTracks(
-        title, bpm, listOf(PdfTabTrack("吉他", 6, PdfTabTuning.standard(6), bars)))
+        title, bpm, listOf(PdfTabTrack(appString(R.string.pdf_track_guitar), 6, PdfTabTuning.standard(6), bars)))
 
     fun encodeTracks(title: String, bpm: Int, tracks: List<PdfTabTrack>): ByteArray {
-        pdfRequire(bpm in 20..400, "请输入 20 到 400 之间的 BPM。")
-        pdfRequire(tracks.size in 1..15, "一次可导出 1 到 15 个声部。")
+        pdfRequire(bpm in 20..400, R.string.pdf_error_bpm)
+        pdfRequire(tracks.size in 1..15, R.string.pdf_error_track_count)
         val master = tracks.first().bars
         pdfRequire(master.isNotEmpty() && tracks.all { track ->
             track.bars.size == master.size && track.bars.zip(master).all { (bar, reference) ->
                 bar.issues.isEmpty() && bar.beats.isNotEmpty() && bar.number == reference.number && bar.meter == reference.meter
             }
-        }, "所选范围含有无法确认的小节，或声部未能对齐。")
+        }, R.string.pdf_error_range_unresolved)
         val score = Score().apply { this.title = title }
         for ((index, measure) in master.withIndex()) {
             score.addMasterBar(MasterBar().apply {
@@ -56,7 +58,7 @@ internal object PdfTabGp {
 
     private fun addTrack(score: Score, index: Int, source: PdfTabTrack) {
         val tuning = source.tuning
-        pdfRequire(tuning != null && tuning.size == source.strings && tuning.all { it in 0..96 }, "请确认 ${source.name} 的调弦。")
+        pdfRequire(tuning != null && tuning.size == source.strings && tuning.all { it in 0..96 }, R.string.pdf_error_confirm_tuning, source.name)
         val track = Track().apply {
             name = source.name
             shortName = source.name.take(10)

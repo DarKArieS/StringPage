@@ -31,7 +31,7 @@ internal object RecordingWaveform {
                 floating = encoding == AudioFormat.ENCODING_PCM_FLOAT
                 eightBit = encoding == AudioFormat.ENCODING_PCM_8BIT
                 width = if (floating) 4 else if (eightBit) 1 else 2
-                require(floating || eightBit || encoding == AudioFormat.ENCODING_PCM_16BIT) { "此音频的波形格式暂未支持。" }
+                require(floating || eightBit || encoding == AudioFormat.ENCODING_PCM_16BIT) { appString(R.string.error_waveform_format) }
             }
             fun consume(inputBytes: ByteBuffer, offset: Int, length: Int, timeUs: Long) {
                 val bytes = inputBytes.duplicate().order(ByteOrder.nativeOrder())
@@ -56,7 +56,7 @@ internal object RecordingWaveform {
                 }
             }
             fun checkRunning() {
-                check(!cancelled() && !Thread.currentThread().isInterrupted) { "已关闭波形。" }
+                check(!cancelled() && !Thread.currentThread().isInterrupted) { appString(R.string.error_waveform_closed) }
             }
             if (mime == "audio/raw") {
                 configure(input)
@@ -79,7 +79,7 @@ internal object RecordingWaveform {
                     var progress = SystemClock.elapsedRealtime()
                     while (!done) {
                         checkRunning()
-                        check(SystemClock.elapsedRealtime() - progress < 12000) { "读取音频波形超时。" }
+                        check(SystemClock.elapsedRealtime() - progress < 12000) { appString(R.string.error_waveform_timeout) }
                         if (!sentEnd) {
                             val index = decoder.dequeueInputBuffer(2000L)
                             if (index >= 0) {

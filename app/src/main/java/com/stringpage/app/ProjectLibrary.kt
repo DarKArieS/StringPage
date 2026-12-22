@@ -34,17 +34,17 @@ internal class ProjectLibrary(
     fun show(revisions: List<ScoreProjects.Revision>) {
         val groups = revisions.groupBy { it.id }.values.sortedByDescending { it.first().savedAt }
         if (groups.isEmpty()) {
-            AlertDialog.Builder(context).setTitle("我的工程")
-                .setMessage("新建乐谱或修改导入的乐谱后，会自动保存在这里。")
-                .setPositiveButton("知道了", null).show()
+            AlertDialog.Builder(context).setTitle(context.getString(R.string.reader_my_projects))
+                .setMessage(context.getString(R.string.project_empty_message))
+                .setPositiveButton(context.getString(R.string.common_ok), null).show()
             return
         }
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(8))
         }
-        val dialog = AlertDialog.Builder(context).setTitle("我的工程")
-            .setView(ScrollView(context).apply { addView(column) }).setNegativeButton("关闭", null).create()
+        val dialog = AlertDialog.Builder(context).setTitle(context.getString(R.string.reader_my_projects))
+            .setView(ScrollView(context).apply { addView(column) }).setNegativeButton(context.getString(R.string.common_close), null).create()
         for (history in groups) {
             val latest = history.first()
             val current = latest.id == activeId
@@ -59,11 +59,11 @@ internal class ProjectLibrary(
                 setPadding(dp(14), dp(12), dp(4), dp(12))
                 val title = label(latest.title, 16f, AppUi.ink).apply { typeface = AppUi.medium }
                 addView(title)
-                val state = if (current) "当前工程" else "${history.size} 个版本"
+                val state = if (current) context.getString(R.string.project_current) else context.getResources().getQuantityString(R.plurals.project_version_count, history.size, history.size)
                 addView(label("$state · ${timestamp(latest)}", 12f, AppUi.muted).apply {
                     setPadding(0, dp(5), 0, 0)
                 })
-                contentDescription = "打开工程 ${latest.title}"
+                contentDescription = context.getString(R.string.project_open_description, latest.title)
                 setOnClickListener {
                     dialog.dismiss()
                     if (!current) open(latest, false)
@@ -71,7 +71,7 @@ internal class ProjectLibrary(
             }
             row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(Button(context).apply {
-                contentDescription = "管理工程 ${latest.title}"
+                contentDescription = context.getString(R.string.project_manage_description, latest.title)
                 background = AppUi.ripple(context, android.graphics.Color.TRANSPARENT)
                 setPadding(dp(14), 0, 0, 0)
                 AppUi.iconButton(this, "more", AppUi.accent, 20)
@@ -88,29 +88,29 @@ internal class ProjectLibrary(
 
     private fun options(library: AlertDialog?, history: List<ScoreProjects.Revision>, current: Boolean) {
         val latest = history.first()
-        val actions = mutableListOf("历史版本", "另存为新工程")
-        if (!current) actions.add("删除工程")
+        val actions = mutableListOf(context.getString(R.string.project_history), context.getString(R.string.project_save_as_new))
+        if (!current) actions.add(context.getString(R.string.project_delete))
         AlertDialog.Builder(context).setTitle(latest.title).setItems(actions.toTypedArray()) { _, choice ->
             when (choice) {
                 0 -> {
                     val labels = history.mapIndexed { index, revision ->
-                        val kind = if (revision.checkpoint) "手动保存" else "自动保存"
-                        val prefix = if (index == 0) "当前 · " else ""
-                        "$prefix$kind · 第 ${revision.number} 版\n${timestamp(revision)}"
+                        val kind = context.getString(if (revision.checkpoint) R.string.project_saved_manually else R.string.project_saved_automatically)
+                        val label = context.getString(R.string.project_revision, kind, revision.number, timestamp(revision))
+                        if (index == 0) context.getString(R.string.project_revision_current, label) else label
                     }
-                    AlertDialog.Builder(context).setTitle("历史版本")
+                    AlertDialog.Builder(context).setTitle(context.getString(R.string.project_history))
                         .setItems(labels.toTypedArray()) { _, index ->
-                            AlertDialog.Builder(context).setTitle("将这个版本另存为新工程？")
+                            AlertDialog.Builder(context).setTitle(context.getString(R.string.project_save_as_new_title))
                                 .setMessage(history[index].title + "\n" + timestamp(history[index]))
-                                .setPositiveButton("另存并打开") { _, _ -> library?.dismiss(); open(history[index], true) }
-                                .setNegativeButton("取消", null).show()
-                        }.setNegativeButton("返回", null).show()
+                                .setPositiveButton(context.getString(R.string.project_save_as_new_confirm)) { _, _ -> library?.dismiss(); open(history[index], true) }
+                                .setNegativeButton(context.getString(R.string.common_cancel), null).show()
+                        }.setNegativeButton(context.getString(R.string.common_back), null).show()
                 }
                 1 -> { library?.dismiss(); open(latest, true) }
-                2 -> AlertDialog.Builder(context).setTitle("删除「${latest.title}」？")
-                    .setMessage("本机工程及其 ${history.size} 个版本将被删除。原始乐谱和已导出的文件会保留。")
-                    .setPositiveButton("删除") { _, _ -> library?.dismiss(); remove(latest) }
-                    .setNegativeButton("取消", null).show()
+                2 -> AlertDialog.Builder(context).setTitle(context.getString(R.string.project_delete_title, latest.title))
+                    .setMessage(context.getString(R.string.project_delete_message, history.size))
+                    .setPositiveButton(context.getString(R.string.common_delete)) { _, _ -> library?.dismiss(); remove(latest) }
+                    .setNegativeButton(context.getString(R.string.common_cancel), null).show()
             }
         }.show()
     }

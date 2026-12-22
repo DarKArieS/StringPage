@@ -2,6 +2,8 @@
 
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import alphaTab.model.Score
 import alphaTab.model.Note
 import java.io.ByteArrayInputStream
@@ -112,14 +114,14 @@ object GpRseProperties {
     @Synchronized internal fun appendAuthoredTrack(score: Score, slot: Int) {
         val properties = registered[score]?.takeIf { it.hasGpif } ?: return
         val index = score.tracks.length.toInt() - 1
-        require(properties.tracks.size == index) { "原谱音源设置与当前轨道不一致。" }
+        require(properties.tracks.size == index) { appString(R.string.error_rse_tracks_mismatch) }
         val entry = TrackInfo("stringpage-new${-slot}", null, null, null, null, emptyList())
         registered[score] = properties.copy(tracks = properties.tracks + entry)
     }
 
     @Synchronized internal fun removeAuthoredTrack(score: Score, index: Int) {
         val properties = registered[score]?.takeIf { it.hasGpif } ?: return
-        require(properties.tracks.size == score.tracks.length.toInt()) { "原谱音源设置与当前轨道不一致。" }
+        require(properties.tracks.size == score.tracks.length.toInt()) { appString(R.string.error_rse_tracks_mismatch) }
         registered[score] = properties.copy(tracks = properties.tracks.filterIndexed { position, _ -> position != index })
     }
 

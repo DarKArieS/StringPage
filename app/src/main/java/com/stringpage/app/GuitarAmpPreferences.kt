@@ -131,6 +131,6 @@ internal object GuitarAmpPreferences {
         require(bytes.remaining() in 4..CabinetImpulse.MAX_TAPS * 4 && bytes.remaining() % 4 == 0)
         val coefficients = List(bytes.remaining() / 4) { bytes.getFloat() }
         require(coefficients.all { it.isFinite() && it in -1f..1f })
-        CabinetImpulse(json.optString("name", "自定义箱体 IR").take(100), coefficients)
+        CabinetImpulse(json.optString("name", appString(R.string.amp_custom_ir_name)).take(100), coefficients)
     }.getOrNull()
 }

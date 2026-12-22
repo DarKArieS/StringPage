@@ -1,6 +1,8 @@
 @file:OptIn(kotlin.contracts.ExperimentalContracts::class, ExperimentalUnsignedTypes::class)
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import alphaTab.Settings
 import alphaTab.model.JsonConverter
 import alphaTab.model.Score
@@ -14,7 +16,7 @@ import alphaTab.model.BendType
  */
 object RseSlidePlayback {
     fun compile(score: Score,settings: Settings = Settings(),cancelled: () -> Boolean = { false }): ScorePerformance {
-        fun checkActive() { check(!cancelled() && !Thread.currentThread().isInterrupted) { "已取消准备。" } }
+        fun checkActive() { check(!cancelled() && !Thread.currentThread().isInterrupted) { appString(R.string.error_preparation_cancelled) } }
         checkActive()
         val hasBends=NativeBendScoreGraph(score).hasBends
         if (!NativeSlideScoreGraph(score).hasSlides && !hasBends) return ScorePerformance.compile(score,settings,cancelled)
@@ -77,7 +79,7 @@ object RseSlidePlayback {
             val staccato=NativeStaccato.endTick(accent,duration,plan.root.start)
             append(if(staccato == null) plan.root else plan.root.copy(end=staccato),false)
             plan.children.forEach { append(it,true) }
-            require(notes.size <= 200000) { "滑音生成的演奏音符过多。" }
+            require(notes.size <= 200000) { appString(R.string.error_too_many_slide_notes) }
         }
         val shift=maxOf(0.0,-(notes.minOfOrNull { it.startTick } ?: 0.0))
         val initialBpm=base.tempos.first().bpm

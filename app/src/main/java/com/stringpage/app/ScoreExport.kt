@@ -112,21 +112,21 @@ object ScoreExport {
 
     /** Run before opening the Android save picker. Keep autosaves off this second parser pass. */
     internal fun verifyGp(original: Score, bytes: ByteArray) {
-        require(bytes.size in 1..MainActivity.MAX_FILE) { "GP 副本超过 128 MB，请缩小内嵌录音后重试。" }
+        require(bytes.size in 1..MainActivity.MAX_FILE) { appString(R.string.export_error_gp_too_large) }
         val copy = ScoreLoader.loadScoreFromBytes(Uint8Array(bytes.asUByteArray()), Settings())
         require(copy.tracks.length == original.tracks.length && copy.masterBars.length == original.masterBars.length) {
-            "GP 回读时声部或小节数量发生变化，请保留本机工程。"
+            appString(R.string.export_error_structure)
         }
         for ((trackIndex, track) in original.tracks.withIndex()) {
             val restored = copy.tracks[trackIndex]
-            require(track.staves.length == restored.staves.length) { "第 ${trackIndex + 1} 个声部的谱表数量发生变化。" }
+            require(track.staves.length == restored.staves.length) { appString(R.string.export_error_staff_count, trackIndex + 1) }
             for ((index, staff) in track.staves.withIndex()) {
                 val other = restored.staves[index]
-                require(staff.bars.length == other.bars.length) { "第 ${trackIndex + 1} 个声部的小节数量发生变化。" }
+                require(staff.bars.length == other.bars.length) { appString(R.string.export_error_bar_count, trackIndex + 1) }
                 for ((barIndex, bar) in staff.bars.withIndex()) {
                     val before = bar.voices.sumOf { voice -> voice.beats.sumOf { it.notes.length.toInt() } }
                     val after = other.bars[barIndex].voices.sumOf { voice -> voice.beats.sumOf { it.notes.length.toInt() } }
-                    require(before == after) { "第 ${trackIndex + 1} 声部第 ${barIndex + 1} 小节回读后音符数量有变化。" }
+                    require(before == after) { appString(R.string.export_error_note_count, trackIndex + 1, barIndex + 1) }
                 }
             }
         }
@@ -134,7 +134,7 @@ object ScoreExport {
         if (audio != null && audio.length > 0.0) {
             val restored = copy.backingTrack?.rawAudioFile
             require(restored != null && audio.byteView() == restored.byteView()) {
-                "GP 回读时内嵌录音不一致，请保留本机工程。"
+                appString(R.string.export_error_recording)
             }
         }
         val order = compareBy<ScoreRecording.Point>({ it.bar }, { it.occurrence }, { it.position })
@@ -145,25 +145,25 @@ object ScoreExport {
             val b = actual[index]
             a.bar == b.bar && a.occurrence == b.occurrence && kotlin.math.abs(a.position - b.position) < 0.0001 &&
                 kotlin.math.abs(a.timeMs - b.timeMs) <= 1.0
-        }) { "GP 回读时录音同步点有变化，请保留本机工程。" }
+        }) { appString(R.string.export_error_sync) }
     }
 
     fun limitations(format: Format): List<String> = when (format) {
         Format.GUITAR_PRO -> listOf(
-            "重新生成 GP7/8 文件，仅能保存当前模型支持的数据；不是原文件的无损另存。",
-            "内嵌录音字节与同步点保留；原厂 RSE、效果器、Audio Track 混音/滤波参数和部分排版信息不能完整保留。"
+            appString(R.string.export_gp_limit_model),
+            appString(R.string.export_gp_limit_rse)
         )
         Format.MIDI -> listOf(
-            "MIDI 保存演奏事件，不包含内嵌录音、RSE 音色、效果链或谱面排版。",
-            "采用谱面原有速度与模型音符、音量、声像及音色；不应用练习速度、循环、可见轨道或临时播放器移调。",
-            "模型中静音的轨道不导出；Solo 状态不额外排除其他轨道。",
-            "独立音符弯音转为传统 MIDI 通道弯音，外部音源对技法的解释可能不同。"
+            appString(R.string.export_midi_limit_events),
+            appString(R.string.export_midi_limit_tempo),
+            appString(R.string.export_midi_limit_mute),
+            appString(R.string.export_midi_limit_bends)
         )
     }
 
     private fun snapshot(score: Score, includeAudio: Boolean): Score {
-        require(score.masterBars.length > 0 && score.tracks.length > 0) { "当前没有可导出的乐谱。" }
-        require(score.tracks.all { it.staves.length > 0 }) { "乐谱包含没有谱表的轨道。" }
+        require(score.masterBars.length > 0 && score.tracks.length > 0) { appString(R.string.export_error_no_score) }
+        require(score.tracks.all { it.staves.length > 0 }) { appString(R.string.export_error_no_staves) }
         val copy = JsonConverter.jsObjectToScore(JsonConverter.scoreToJsObject(score), Settings())
         // The JSON serializer deliberately omits rawAudioFile. Copy it explicitly; do not lose audio.
         val raw = if (includeAudio) score.backingTrack?.rawAudioFile else null

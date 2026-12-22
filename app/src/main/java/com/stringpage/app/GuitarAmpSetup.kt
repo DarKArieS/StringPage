@@ -77,15 +77,15 @@ internal class GuitarAmpSetup(
                 if (values != appliedPreview && applyLive(values)) appliedPreview = values
             }
         }, pickCabinet = ::pickCabinet)
-        dialog = AlertDialog.Builder(activity).setTitle("${track.name.ifBlank { "声部 ${slot + 1}" }} · 吉他效果器")
+        dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.amp_dialog_title, track.name.ifBlank { activity.getString(R.string.track_number, slot + 1) }))
             .setView(panel.view)
-            .setNegativeButton("取消", null)
+            .setNegativeButton(activity.getString(R.string.common_cancel), null)
             .setOnDismissListener { dismissed ->
                 panelOpen = false
                 if (dialog === dismissed) cabinetImport = null
                 if (!committed && appliedPreview != current && isCurrent(score)) applyLive(current)
             }
-            .setPositiveButton("应用") { _, _ ->
+            .setPositiveButton(activity.getString(R.string.common_apply)) { _, _ ->
                 committed = true
                 val config = panel.settings()
                 val values = current + (slot to config)
@@ -111,26 +111,26 @@ internal class GuitarAmpSetup(
         fun complete(imported: Result<CabinetImpulse>?) {
             if (dialog !== owner || !owner.isShowing || closed) return
             applyButton.isEnabled = true
-            applyButton.text = "应用"
+            applyButton.text = activity.getString(R.string.common_apply)
             result(imported?.getOrNull())
             imported?.exceptionOrNull()?.let { failure ->
-                AlertDialog.Builder(activity).setTitle("无法导入箱体 IR")
+                AlertDialog.Builder(activity).setTitle(activity.getString(R.string.amp_ir_import_failed))
                     .setMessage(failure.userMessage(activity, R.string.error_check_wav))
-                    .setPositiveButton("关闭", null).show()
+                    .setPositiveButton(activity.getString(R.string.common_close), null).show()
             }
         }
         cabinetImport = { uri ->
             if (uri == null) complete(null)
             else {
-                applyButton.text = "正在读取 IR"
+                applyButton.text = activity.getString(R.string.amp_reading_ir)
                 worker.execute {
                     val imported = runCatching {
                         val resolver = activity.contentResolver
                         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                             if (it.moveToFirst()) it.getString(0) else null
-                        } ?: "自定义箱体 IR"
+                        } ?: activity.getString(R.string.amp_custom_ir_name)
                         resolver.openInputStream(uri)?.use { CabinetImpulse.readWave(name, it) }
-                            ?: error("无法读取所选 WAV 文件。")
+                            ?: error(activity.getString(R.string.amp_error_read_wav))
                     }
                     activity.runOnUiThread { complete(imported) }
                 }
@@ -174,18 +174,18 @@ internal class GuitarAmpSetup(
         val flag = AtomicBoolean(false)
         active = flag
         val content = column()
-        val note = caption("正在准备吉他干声…").also(content::addView)
+        val note = caption(activity.getString(R.string.amp_preparing_stems)).also(content::addView)
         val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal)
         content.addView(progress)
         busy(true)
-        dialog = AlertDialog.Builder(activity).setTitle("准备音箱混音").setView(content)
-            .setCancelable(false).setNegativeButton("取消") { _, _ -> cancel() }.show()
+        dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.amp_prepare_title)).setView(content)
+            .setCancelable(false).setNegativeButton(activity.getString(R.string.common_cancel)) { _, _ -> cancel() }.show()
         worker.execute {
             try {
                 val result = mixer.prepare(score, settings, tones, transpose, flag::get) { percent ->
                     activity.runOnUiThread {
                         if (active === flag && !flag.get() && !closed) {
-                            note.text = "正在准备 $percent%"
+                            note.text = activity.getString(R.string.amp_preparing_percent, percent)
                             progress.progress = percent
                         }
                     }
@@ -203,8 +203,8 @@ internal class GuitarAmpSetup(
                 activity.runOnUiThread {
                     if (!closed && active === flag && !flag.get() && isCurrent(score)) {
                         cancel()
-                        dialog = AlertDialog.Builder(activity).setTitle("音箱混音准备失败")
-                            .setMessage(failure.userMessage(activity, R.string.error_prepare_again)).setPositiveButton("关闭", null).show()
+                        dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.amp_prepare_failed))
+                            .setMessage(failure.userMessage(activity, R.string.error_prepare_again)).setPositiveButton(activity.getString(R.string.common_close), null).show()
                     }
                 }
             }

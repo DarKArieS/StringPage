@@ -24,7 +24,7 @@ internal object ScoreWaveExport {
         SynthAmpMix(folder, soundFont).prepare(score, settings, tones, 0, cancelled, enabled.keys) {}.use { stems ->
             val maximum = (stems.frames + stems.sampleRate * 4L) * FRAME_BYTES
             require(maximum + 36 <= RIFF_MAX && folder.usableSpace > maximum + 16L * 1024 * 1024) {
-                "可用空间不足，或 WAV 超出单文件容量。"
+                appString(R.string.error_wav_no_space)
             }
             val bytes = ByteBuffer.allocate(BLOCK * FRAME_BYTES).order(ByteOrder.LITTLE_ENDIAN)
             val samples = FloatArray(BLOCK * 2)
@@ -35,7 +35,7 @@ internal object ScoreWaveExport {
                     stream.write(header(stems.sampleRate).array())
                     fun render(until: Long) {
                         while (frames < until) {
-                            check(!cancelled() && !Thread.currentThread().isInterrupted) { "已取消导出。" }
+                            check(!cancelled() && !Thread.currentThread().isInterrupted) { appString(R.string.error_export_cancelled) }
                             val count = minOf(BLOCK.toLong(), until - frames).toInt()
                             mixer.read(samples, count, enabled)
                             bytes.clear()

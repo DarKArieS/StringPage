@@ -65,7 +65,7 @@ class RecentImportIntegrationTest {
             assertTrue(activity.importIntent().getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false))
             activity.acceptImportSelection(Intent().apply { clipData = clip })
         }
-        await("batch finished") { activity.findViewById<TextView>(R.id.playback_status).text.contains("批量导入完成") }
+        await("batch finished") { activity.findViewById<TextView>(R.id.playback_status).text.contains(activity.getString(R.string.import_batch_done)) }
         ui {
             assertSame(current, api.score)
             assertTrue(activity.findViewById<Button>(R.id.play_pause).isEnabled)

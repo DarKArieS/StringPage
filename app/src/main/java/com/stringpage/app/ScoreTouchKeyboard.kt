@@ -97,12 +97,12 @@ internal class ScoreTouchKeyboard(
                 .also { pitchKeys.addAll(it) }
         }
         val commands = if (fretMode) {
-            val erase = key("回删") { deleteDigit() }
-            val commit = key("写入", true) { commitFret() }.also { write = it }
+            val erase = key(context.getString(R.string.keypad_backspace)) { deleteDigit() }
+            val commit = key(context.getString(R.string.keypad_commit), true) { commitFret() }.also { write = it }
             listOf(readout, erase, commit)
         } else {
-            val lower = key("低八度") { octave--; updateKeys() }.also { down = it }
-            val higher = key("高八度") { octave++; updateKeys() }.also { up = it }
+            val lower = key(context.getString(R.string.keypad_octave_down)) { octave--; updateKeys() }.also { down = it }
+            val higher = key(context.getString(R.string.keypad_octave_up)) { octave++; updateKeys() }.also { up = it }
             listOf(lower, readout, higher)
         }
         if (compact) {
@@ -124,9 +124,9 @@ internal class ScoreTouchKeyboard(
         if (fretMode) {
             val valid = digits.toIntOrNull()?.let { it in 0..BasicScoreEditor.MAX_FRET } == true
             readout.text = when {
-                digits.isEmpty() -> "0–${BasicScoreEditor.MAX_FRET} 品"
-                valid -> "$digits 品"
-                else -> "品位超出范围"
+                digits.isEmpty() -> context.getString(R.string.keypad_fret_range, BasicScoreEditor.MAX_FRET)
+                valid -> context.getString(R.string.keypad_fret_value, digits)
+                else -> context.getString(R.string.keypad_fret_out_of_range)
             }
             write?.let { enable(it, ready && valid) }
         } else {

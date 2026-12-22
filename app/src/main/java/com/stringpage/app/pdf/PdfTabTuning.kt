@@ -1,5 +1,7 @@
 package com.stringpage.app.pdf
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import kotlin.math.abs
 
 internal object PdfTabTuning {
@@ -45,7 +47,7 @@ internal object PdfTabTuning {
             val bass = isBass(strings, null, hint)
             val tuning = block?.let { parseBlock(geometry, it, strings, bass) }
                 ?: standard(strings, true).takeIf { block == null && bass }
-            val instrument = if (isBass(strings, tuning, hint)) "贝斯" else "吉他"
+            val instrument = appString(if (isBass(strings, tuning, hint)) R.string.pdf_track_bass else R.string.pdf_track_guitar)
             val name = printedName.ifBlank { if (staves.size == 1) instrument else "$instrument ${index + 1}" }
             PdfTabTrack(name, strings, tuning, emptyList())
         }

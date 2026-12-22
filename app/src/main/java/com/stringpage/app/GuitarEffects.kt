@@ -1,35 +1,51 @@
 package com.stringpage.app
 
-internal enum class GuitarWah(val label: String) {
-    Off("旁通"), Manual("固定哇音"), Auto("自动哇音")
+import androidx.annotation.StringRes
+
+internal enum class GuitarWah(@StringRes private val labelRes: Int) {
+    Off(R.string.effect_bypass), Manual(R.string.effect_wah_manual), Auto(R.string.effect_wah_auto);
+
+    val label: String get() = appString(labelRes)
 }
 
-internal enum class GuitarModulation(val label: String) {
-    Off("旁通"), Chorus("立体声合唱"), Phaser("立体声移相"),
-    Tremolo("立体声颤音"), Flanger("立体声镶边")
+internal enum class GuitarModulation(@StringRes private val labelRes: Int) {
+    Off(R.string.effect_bypass), Chorus(R.string.effect_chorus), Phaser(R.string.effect_phaser),
+    Tremolo(R.string.effect_tremolo), Flanger(R.string.effect_flanger);
+
+    val label: String get() = appString(labelRes)
 }
 
-internal enum class ModulationPosition(val label: String) {
-    AfterCabinet("箱体之后"), BeforeAmp("音箱之前"), AmpLoop("音箱效果环路")
+internal enum class ModulationPosition(@StringRes private val labelRes: Int) {
+    AfterCabinet(R.string.effect_after_cabinet), BeforeAmp(R.string.effect_before_amp), AmpLoop(R.string.effect_amp_loop);
+
+    val label: String get() = appString(labelRes)
 }
 
-internal enum class SpacePosition(val label: String) {
-    AfterCabinet("箱体之后"), AmpLoop("音箱效果环路")
+internal enum class SpacePosition(@StringRes private val labelRes: Int) {
+    AfterCabinet(R.string.effect_after_cabinet), AmpLoop(R.string.effect_amp_loop);
+
+    val label: String get() = appString(labelRes)
 }
 
-internal enum class GuitarDelay(val label: String, val beats: Double = 0.0) {
-    Off("旁通"), Fixed("固定毫秒"), Quarter("四分音符", 1.0),
-    DottedEighth("附点八分音符", 0.75), Eighth("八分音符", 0.5),
-    TripletEighth("八分三连音", 1.0 / 3), Sixteenth("十六分音符", 0.25)
+internal enum class GuitarDelay(@StringRes private val labelRes: Int, val beats: Double = 0.0) {
+    Off(R.string.effect_bypass), Fixed(R.string.effect_delay_fixed), Quarter(R.string.metronome_rhythm_quarter, 1.0),
+    DottedEighth(R.string.effect_delay_dotted_eighth, 0.75), Eighth(R.string.metronome_rhythm_eighth, 0.5),
+    TripletEighth(R.string.metronome_rhythm_triplet, 1.0 / 3), Sixteenth(R.string.metronome_rhythm_sixteenth, 0.25);
+
+    val label: String get() = appString(labelRes)
 }
 
-internal enum class GuitarDelayVoice(val label: String) {
-    Digital("数字"), Tape("磁带风格"), PingPong("左右交替")
+internal enum class GuitarDelayVoice(@StringRes private val labelRes: Int) {
+    Digital(R.string.effect_delay_digital), Tape(R.string.effect_delay_tape), PingPong(R.string.effect_delay_ping_pong);
+
+    val label: String get() = appString(labelRes)
 }
 
-internal enum class GuitarReverb(val label: String, val size: Double = 0.0) {
-    Off("旁通"), Room("房间", 0.72), Plate("板式", 0.96), Hall("大厅", 1.24),
-    Spring("弹簧风格", 0.82)
+internal enum class GuitarReverb(@StringRes private val labelRes: Int, val size: Double = 0.0) {
+    Off(R.string.effect_bypass), Room(R.string.effect_reverb_room, 0.72), Plate(R.string.effect_reverb_plate, 0.96),
+    Hall(R.string.effect_reverb_hall, 1.24), Spring(R.string.effect_reverb_spring, 0.82);
+
+    val label: String get() = appString(labelRes)
 }
 
 internal data class GuitarEffects(

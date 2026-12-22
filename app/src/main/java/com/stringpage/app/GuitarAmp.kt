@@ -1,5 +1,6 @@
 package com.stringpage.app
 
+import androidx.annotation.StringRes
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -9,43 +10,51 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 internal enum class AmpPreset(
-    val label: String, val drive: Double, val bias: Double, val bassCut: Double, val output: Double,
+    @StringRes private val labelRes: Int, val drive: Double, val bias: Double, val bassCut: Double, val output: Double,
     val defaultCabinet: GuitarCabinet, val cleanPower: Boolean = false
 ) {
-    Clean("清音", 1.4, 0.0, 56.0, 1.05, GuitarCabinet.Open, cleanPower = true),
-    Crunch("轻过载", 6.0, 0.10, 85.0, 0.28, GuitarCabinet.Open),
-    British("英式失真", 15.0, 0.16, 125.0, 0.166, GuitarCabinet.Closed),
-    Modern("现代高增益", 29.0, 0.06, 175.0, 0.130, GuitarCabinet.Closed),
-    Bright("明亮清音", 1.12, 0.025, 80.0, 1.12, GuitarCabinet.Twin, cleanPower = true),
-    Warm("暖调清音", 2.15, 0.07, 48.0, 0.67, GuitarCabinet.Compact, cleanPower = true),
-    SolidState("晶体管清音", 0.85, 0.0, 62.0, 1.36, GuitarCabinet.Twin, cleanPower = true),
-    SmallTube("小功率电子管", 4.1, 0.17, 67.0, 0.40, GuitarCabinet.OpenTen),
-    Tight("紧致高增益", 24.0, 0.035, 196.0, 0.154, GuitarCabinet.Deep)
+    Clean(R.string.tone_clean, 1.4, 0.0, 56.0, 1.05, GuitarCabinet.Open, cleanPower = true),
+    Crunch(R.string.amp_crunch, 6.0, 0.10, 85.0, 0.28, GuitarCabinet.Open),
+    British(R.string.amp_british, 15.0, 0.16, 125.0, 0.166, GuitarCabinet.Closed),
+    Modern(R.string.amp_modern, 29.0, 0.06, 175.0, 0.130, GuitarCabinet.Closed),
+    Bright(R.string.amp_bright, 1.12, 0.025, 80.0, 1.12, GuitarCabinet.Twin, cleanPower = true),
+    Warm(R.string.amp_warm, 2.15, 0.07, 48.0, 0.67, GuitarCabinet.Compact, cleanPower = true),
+    SolidState(R.string.amp_solid_state, 0.85, 0.0, 62.0, 1.36, GuitarCabinet.Twin, cleanPower = true),
+    SmallTube(R.string.amp_small_tube, 4.1, 0.17, 67.0, 0.40, GuitarCabinet.OpenTen),
+    Tight(R.string.amp_tight, 24.0, 0.035, 196.0, 0.154, GuitarCabinet.Deep);
+
+    val label: String get() = appString(labelRes)
 }
 
-internal enum class GuitarCabinet(val label: String, val resonance: Double, val presence: Double, val cutoff: Double) {
-    Open("开放式 1×12", 112.0, 2350.0, 4900.0),
-    Closed("封闭式 4×12", 133.0, 1800.0, 3900.0),
-    Compact("小型 1×10", 150.0, 1380.0, 3600.0),
-    Twin("半开放式 2×12", 94.0, 2750.0, 5450.0),
-    OpenTen("开放式 2×10", 134.0, 2980.0, 5550.0),
-    ClosedTwin("封闭式 2×12", 118.0, 2180.0, 4400.0),
-    Deep("加深式 4×12", 97.0, 1560.0, 3780.0)
+internal enum class GuitarCabinet(@StringRes private val labelRes: Int, val resonance: Double, val presence: Double, val cutoff: Double) {
+    Open(R.string.cabinet_open, 112.0, 2350.0, 4900.0),
+    Closed(R.string.cabinet_closed, 133.0, 1800.0, 3900.0),
+    Compact(R.string.cabinet_compact, 150.0, 1380.0, 3600.0),
+    Twin(R.string.cabinet_twin, 94.0, 2750.0, 5450.0),
+    OpenTen(R.string.cabinet_open_ten, 134.0, 2980.0, 5550.0),
+    ClosedTwin(R.string.cabinet_closed_twin, 118.0, 2180.0, 4400.0),
+    Deep(R.string.cabinet_deep, 97.0, 1560.0, 3780.0);
+
+    val label: String get() = appString(labelRes)
 }
 
-internal enum class CabinetMic(val label: String, val cutoffRatio: Double, val presenceDb: Double) {
-    Center("中心", 1.0, 3.0), Edge("边缘", 0.87, 0.9), OffAxis("离轴", 0.75, -1.7)
+internal enum class CabinetMic(@StringRes private val labelRes: Int, val cutoffRatio: Double, val presenceDb: Double) {
+    Center(R.string.mic_center, 1.0, 3.0), Edge(R.string.mic_edge, 0.87, 0.9), OffAxis(R.string.mic_off_axis, 0.75, -1.7);
+
+    val label: String get() = appString(labelRes)
 }
 
-internal enum class GuitarDrive(val label: String, val gainRange: Double, val bassCut: Double, val lowPass: Double) {
-    Off("旁通", 0.0, 135.0, 6400.0),
-    Boost("提升", 2.0, 42.0, 6400.0),
-    Overdrive("过载", 8.0, 135.0, 6400.0),
-    Distortion("失真", 20.0, 135.0, 4700.0),
-    Fuzz("法兹", 30.0, 75.0, 3650.0),
-    Transparent("透明过载", 5.0, 60.0, 7200.0),
-    MidOverdrive("中频过载", 10.0, 185.0, 5400.0),
-    OctaveFuzz("八度法兹", 16.0, 104.0, 4150.0)
+internal enum class GuitarDrive(@StringRes private val labelRes: Int, val gainRange: Double, val bassCut: Double, val lowPass: Double) {
+    Off(R.string.effect_bypass, 0.0, 135.0, 6400.0),
+    Boost(R.string.drive_boost, 2.0, 42.0, 6400.0),
+    Overdrive(R.string.tone_overdrive, 8.0, 135.0, 6400.0),
+    Distortion(R.string.tone_distortion, 20.0, 135.0, 4700.0),
+    Fuzz(R.string.drive_fuzz, 30.0, 75.0, 3650.0),
+    Transparent(R.string.drive_transparent, 5.0, 60.0, 7200.0),
+    MidOverdrive(R.string.drive_mid_overdrive, 10.0, 185.0, 5400.0),
+    OctaveFuzz(R.string.drive_octave_fuzz, 16.0, 104.0, 4150.0);
+
+    val label: String get() = appString(labelRes)
 }
 
 internal data class GuitarPedalSettings(

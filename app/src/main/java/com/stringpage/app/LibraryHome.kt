@@ -101,7 +101,8 @@ internal class LibraryHome(
     }
 
     private fun dp(value: Int) = AppUi.dp(context, value)
-    private fun str(@StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
+    private fun str(@StringRes id: Int, vararg args: Any): String =
+        if (args.isEmpty()) context.getString(id) else context.getString(id, *args)
     private fun row() = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     private fun column() = LinearLayout(context).apply { orientation = VERTICAL }
     private fun label(value: String, size: Float = 14f, color: Int = AppUi.ink) = TextView(context).apply {
@@ -160,7 +161,7 @@ internal class LibraryHome(
         }
         val logo = ImageView(context).apply { setImageResource(R.mipmap.ic_launcher) }
         bar.addView(logo, LayoutParams(dp(38), dp(38)))
-        bar.addView(label(str(R.string.library_brand), 21f).apply { typeface = AppUi.medium }, LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
+        bar.addView(label(str(R.string.brand_name), 21f).apply { typeface = AppUi.medium }, LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
         returnButton.visibility = if (hasReader) VISIBLE else GONE
         val tiny = widthDp < 460
         returnButton.text = if (tiny) "" else str(R.string.library_back_to_score)
@@ -286,7 +287,7 @@ internal class LibraryHome(
             }.map { entry ->
                 val info = buildList {
                     if (entry.artist.isNotEmpty()) add(entry.artist)
-                    if (entry.bars > 0) add(resources.getQuantityString(R.plurals.library_bar_count, entry.bars, entry.bars))
+                    if (entry.bars > 0) add(resources.getQuantityString(R.plurals.common_bar_count, entry.bars, entry.bars))
                     if (entry.tracks > 0) add(resources.getQuantityString(R.plurals.library_track_count, entry.tracks, entry.tracks))
                     if (entry.bpm > 0) add("${entry.bpm} BPM")
                 }

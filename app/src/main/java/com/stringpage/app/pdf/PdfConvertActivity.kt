@@ -1,5 +1,6 @@
 package com.stringpage.app.pdf
 
+import com.stringpage.app.R
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Configuration
@@ -62,7 +63,7 @@ class PdfConvertActivity : AppCompatActivity() {
     private var pendingSave: File? = null
     private var saveLocation: SaveLocation? = null
     private var busy = false
-    private var message = "选择吉他或贝斯 TAB 谱 PDF，支持四弦、五弦和六弦扫描谱。"
+    private var message: String? = null  // null shows the intro text
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
@@ -144,9 +145,9 @@ class PdfConvertActivity : AppCompatActivity() {
             insets
         }
         val toolbar = row().apply { setPadding(dp(12), dp(4), dp(12), dp(4)); setBackgroundColor(AppUi.panel) }
-        toolbar.addView(button("返回") { finish() })
-        toolbar.addView(label("PDF 转 GP", 20f, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        picker = button("选择 PDF", true) { openDocument.launch(arrayOf("application/pdf")) }
+        toolbar.addView(button(getString(R.string.common_back)) { finish() })
+        toolbar.addView(label(getString(R.string.menu_pdf_to_gp), 20f, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        picker = button(getString(R.string.pdf_choose), true) { openDocument.launch(arrayOf("application/pdf")) }
         toolbar.addView(picker)
         root.addView(toolbar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         status = label("", 14f, AppUi.muted).apply { setPadding(dp(16), dp(8), dp(16), dp(8)); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
@@ -163,8 +164,8 @@ class PdfConvertActivity : AppCompatActivity() {
         if (busy || uri.scheme != "content") return
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         catch (_: SecurityException) { /* Access may be temporary for files shared by another app. */ }
-        runTask("正在读取 PDF…", {
-            val label = GpDocumentReader(this).name(uri).substringBeforeLast('.').trim().take(90).ifEmpty { "TAB 谱" }
+        runTask(getString(R.string.pdf_reading), {
+            val label = GpDocumentReader(this).name(uri).substringBeforeLast('.').trim().take(90).ifEmpty { getString(R.string.pdf_default_name) }
             val bytes = contentResolver.openInputStream(uri)?.use { stream ->
                 val output = ByteArrayOutputStream()
                 val buffer = ByteArray(32 * 1024)
@@ -172,11 +173,11 @@ class PdfConvertActivity : AppCompatActivity() {
                     if (Thread.currentThread().isInterrupted) throw InterruptedException()
                     val size = stream.read(buffer)
                     if (size < 0) break
-                    pdfRequire(output.size() <= VectorPdf.MAX_FILE_BYTES - size, "PDF 超过 16 MB，请先拆分文件。")
+                    pdfRequire(output.size() <= VectorPdf.MAX_FILE_BYTES - size, R.string.pdf_error_file_too_large)
                     output.write(buffer, 0, size)
                 }
                 output.toByteArray()
-            } ?: throw PdfConversionException("无法读取所选文件。")
+            } ?: throw PdfConversionException(getString(R.string.bank_error_read))
             val file = File.createTempFile("pdf-source-", ".pdf", cacheDir)
             try {
                 file.writeBytes(bytes)
@@ -239,7 +240,7 @@ class PdfConvertActivity : AppCompatActivity() {
         val model = document ?: return
         val index = page + change
         if (index !in 1..model.pageCount || busy) return
-        runTask("正在识别第 $index 页…", { scan(model, index) }) { result ->
+        runTask(getString(R.string.pdf_scanning_page, index), { scan(model, index) }) { result ->
             page = index
             showPage(result, selected.takeIf { wholeScore != null })
             onShown?.invoke()
@@ -250,7 +251,7 @@ class PdfConvertActivity : AppCompatActivity() {
 
     private fun scanWhole(savedRange: IntRange? = null) {
         val model = document ?: return
-        runTask("正在识别全部 ${model.pageCount} 页…", {
+        runTask(getString(R.string.pdf_scanning_all, model.pageCount), {
             val skipped = ArrayList<Int>()
             var first: PdfTabResult? = null
             var all = emptyList<ArrayList<PdfTabBar>>()
@@ -265,16 +266,16 @@ class PdfConvertActivity : AppCompatActivity() {
                         val compatible = result.tracks.size == first.tracks.size && result.tracks.zip(first.tracks).all { (track, base) ->
                             track.strings == base.strings && (track.tuning == null || base.tuning == null || track.tuning == base.tuning)
                         }
-                        pdfRequire(compatible, "声部或调弦与前面不同，请单独转换这一页。")
+                        pdfRequire(compatible, R.string.pdf_error_page_incompatible)
                     }
                     for ((track, staff) in result.tracks.withIndex()) all[track].addAll(staff.bars)
                 } catch (error: PdfConversionException) {
                     skipped.add(index)
-                    if (firstError == null) firstError = "第 $index 页。${error.message.orEmpty()}"
+                    if (firstError == null) firstError = getString(R.string.pdf_page_error, index, error.message.orEmpty())
                 }
-                pdfRequire(all.sumOf { it.size } <= 8_000, "声部小节总数超过 8,000，请分段转换。")
+                pdfRequire(all.sumOf { it.size } <= 8_000, R.string.pdf_error_too_many_bars)
             }
-            val start = first ?: throw PdfConversionException(firstError ?: "没有找到可转换的谱页。")
+            val start = first ?: throw PdfConversionException(firstError ?: getString(R.string.pdf_error_no_pages_converted))
             WholePdf(start.bpm, start.tracks.zip(all) { track, bars -> track.copy(bars = bars) }, skipped)
         }) { result ->
             wholeBpm = result.bpm
@@ -294,14 +295,14 @@ class PdfConvertActivity : AppCompatActivity() {
         val blocked = bars.count { it.issues.isNotEmpty() }
         val review = bars.count { it.review.isNotEmpty() && it.issues.isEmpty() }
         val scope = when {
-            data.result?.scanned == true && wholeScore != null -> "扫描识别 · 整份 PDF"
-            data.result?.scanned == true -> "扫描识别 · 当前页"
-            wholeScore != null -> "整份 PDF"
-            else -> "当前页"
+            data.result?.scanned == true && wholeScore != null -> getString(R.string.pdf_scope_scanned_whole)
+            data.result?.scanned == true -> getString(R.string.pdf_scope_scanned_page)
+            wholeScore != null -> getString(R.string.pdf_scope_whole)
+            else -> getString(R.string.pdf_scope_page)
         }
-        val summary = "$scope · ${bars.size} 小节 · ${tracks.size} 声部 · $blocked 小节需校对 · $review 小节有技巧提示"
+        val summary = getString(R.string.pdf_summary, scope, bars.size, tracks.size, blocked, review)
         message = when {
-            wholeScore != null && skippedPages.isNotEmpty() -> "$summary · 已跳过第 ${skippedPages.joinToString("、", limit = 6)} 页"
+            wholeScore != null && skippedPages.isNotEmpty() -> getString(R.string.pdf_summary_skipped, summary, skippedPages.joinToString(getString(R.string.list_separator), limit = 6))
             else -> data.error ?: summary
         }
         renderPage()
@@ -325,7 +326,7 @@ class PdfConvertActivity : AppCompatActivity() {
         val meter = meterOverride.takeIf { original.provisionalMeter || original.scanned }
         val bar = if (meter != null && meter != original.meter) {
             val issues = original.issues.filterNot { isPdfMeasureLengthIssue(it, original.meter) }
-            original.copy(meter = meter, issues = if (pdfBeatsFit(original.beats, meter)) issues else issues + "识别出的节奏未填满 $meter 小节")
+            original.copy(meter = meter, issues = if (pdfBeatsFit(original.beats, meter)) issues else issues + getString(R.string.pdf_issue_rhythm_short, meter))
         } else original
         val key = "$index/${bar.number}"
         val edited = corrections[key] ?: return bar
@@ -350,10 +351,10 @@ class PdfConvertActivity : AppCompatActivity() {
         val model = document ?: return
         val data = pageData ?: return
         val nav = row().apply { setPadding(dp(12), 0, dp(12), dp(4)) }
-        nav.addView(button("上一页") { turnPage(-1) }.apply { isEnabled = !busy && page > 1 })
-        nav.addView(label("第 $page / ${model.pageCount} 页", 14f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        nav.addView(button("下一页") { turnPage(1) }.apply { isEnabled = !busy && page < model.pageCount })
-        if (model.pageCount > 1) nav.addView(button(if (wholeScore == null) "整份转换" else "仅当前页") {
+        nav.addView(button(getString(R.string.pdf_previous_page)) { turnPage(-1) }.apply { isEnabled = !busy && page > 1 })
+        nav.addView(label(getString(R.string.pdf_page_of, page, model.pageCount), 14f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        nav.addView(button(getString(R.string.pdf_next_page)) { turnPage(1) }.apply { isEnabled = !busy && page < model.pageCount })
+        if (model.pageCount > 1) nav.addView(button(if (wholeScore == null) getString(R.string.pdf_convert_whole) else getString(R.string.pdf_current_page_only)) {
             if (wholeScore == null) scanWhole() else { wholeScore = null; showPage(data) }
         }.apply { isEnabled = !busy })
         content.addView(nav)
@@ -373,7 +374,7 @@ class PdfConvertActivity : AppCompatActivity() {
         val bitmap = data.bitmap
         var preview: PagePreview? = null
         if (bitmap != null) {
-            preview = PagePreview(bitmap, marks).apply { contentDescription = "第 $page 页 PDF 原谱，点按小节校对" }
+            preview = PagePreview(bitmap, marks).apply { contentDescription = getString(R.string.pdf_page_description, page) }
             val pane = ScrollView(this).apply { isFillViewport = wide; addView(preview, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
             panels.addView(pane, if (wide) LinearLayout.LayoutParams(0, MATCH_PARENT, 1.2f)
                 else LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
@@ -383,7 +384,7 @@ class PdfConvertActivity : AppCompatActivity() {
             else LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         controls.addView(label(sourceName, 18f, bold = true))
         val instruments = row()
-        if (available.size > 1) instruments.addView(button("声部 ${tracks.size} / ${available.size}") { chooseTracks(available) },
+        if (available.size > 1) instruments.addView(button(getString(R.string.pdf_tracks_button, tracks.size, available.size)) { chooseTracks(available) },
             LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         val scanned = data.result?.scanned == true
         val needsMeter = needsMeterConfirmation(bars)
@@ -399,43 +400,43 @@ class PdfConvertActivity : AppCompatActivity() {
         if (!busy && (needsTuning || needsMeter || bpm == null)) {
             controls.addView(suggestSettings(data, entries, bars, bpm, needsMeter))
         }
-        val tuningLabel = tracks.singleOrNull()?.takeIf { it.isBass }?.let { "${it.strings} 弦贝斯 · 调弦" }
-            ?: if (needsTuning) "设置调弦" else "调弦"
+        val tuningLabel = tracks.singleOrNull()?.takeIf { it.isBass }?.let { getString(R.string.pdf_bass_tuning, it.strings) }
+            ?: if (needsTuning) getString(R.string.pdf_set_tuning) else getString(R.string.pdf_tuning)
         instruments.addView(button(tuningLabel) { chooseTuning(available) },
             LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         controls.addView(instruments)
         val configuration = row()
-        configuration.addView(button(bpm?.let { "$it BPM" } ?: "设置速度") { editTempo(bpm) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        configuration.addView(button("选择小节范围") { editRange(bars) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.5f))
+        configuration.addView(button(bpm?.let { "$it BPM" } ?: getString(R.string.pdf_set_tempo)) { editTempo(bpm) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        configuration.addView(button(getString(R.string.pdf_choose_range)) { editRange(bars) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.5f))
         controls.addView(configuration)
         val verification = row()
-        if (scanned || bars.any { it.provisionalMeter }) verification.addView(button(if (needsMeter) "确认拍号" else "拍号设置") {
+        if (scanned || bars.any { it.provisionalMeter }) verification.addView(button(if (needsMeter) getString(R.string.pdf_confirm_meter) else getString(R.string.pdf_meter_settings)) {
             editMeter(meterOverride ?: (bars.firstOrNull { it.provisionalMeter } ?: bars.first()).meter)
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        verification.addView(button("修正小节") { chooseBarToCorrect(marks) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        verification.addView(button(getString(R.string.pdf_fix_bar)) { chooseBarToCorrect(marks) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         controls.addView(verification)
-        if (scanned) controls.addView(label("请对照原谱检查扫描识别的指法、节奏和技巧。", 13f, AppUi.muted))
+        if (scanned) controls.addView(label(getString(R.string.pdf_check_scanned), 13f, AppUi.muted))
         val range = selected?.takeIf { validRange(it, bars) }
         val blockedAt = (range ?: bars.indices).firstOrNull { bars[it].issues.isNotEmpty() }
         if (!busy && blockedAt != null) {
             val entry = entries.firstNotNullOfOrNull { (index, track) ->
                 track.bars[blockedAt].takeIf { it.issues.isNotEmpty() }?.let { EditableBar(index, track, it) }
             }
-            if (entry != null) controls.addView(button("校对${barLabel(entry.bar, blockedAt)}") { openReview(entry) })
+            if (entry != null) controls.addView(button(getString(R.string.pdf_review_bar, barLabel(entry.bar, blockedAt))) { openReview(entry) })
         }
         if (!busy && (blockedAt != null || range == null || pdfRangeHasPageGap(bars, range))) {
             pdfLongestReadyRange(bars) { index -> tracks.any { it.bars[index].beats.any { beat -> beat.notes.isNotEmpty() } } }?.let { ready ->
-                controls.addView(button("选用可导出段 · ${rangeLabel(bars, ready)}") {
+                controls.addView(button(getString(R.string.pdf_use_ready_range, rangeLabel(bars, ready))) {
                     showPage(data, ready)
                 })
             }
         }
-        controls.addView(label(if (range == null) "请选择连续可导出的小节。"
-            else "已选 ${rangeLabel(bars, range)}",
+        controls.addView(label(if (range == null) getString(R.string.pdf_choose_continuous)
+            else getString(R.string.pdf_selected_range, rangeLabel(bars, range)),
             13f, AppUi.muted))
         addExportControls(output, controls, wide)
         if (marks.all { it.bar.issues.isEmpty() && it.bar.review.isEmpty() }) return
-        controls.addView(label("校对小节", 15f, bold = true).apply { setPadding(0, dp(8), 0, 0) })
+        controls.addView(label(getString(R.string.pdf_review_bars), 15f, bold = true).apply { setPadding(0, dp(8), 0, 0) })
         for ((index, entry) in marks.withIndex()) {
             val (_, track, bar) = entry
             if (bar.issues.isEmpty() && bar.review.isEmpty()) continue
@@ -454,7 +455,7 @@ class PdfConvertActivity : AppCompatActivity() {
 
     private fun rangeLabel(bars: List<PdfTabBar>, range: IntRange): String {
         val start = barLabel(bars[range.first], range.first)
-        return if (range.first == range.last) start else "$start 至 ${barLabel(bars[range.last], range.last)}"
+        return if (range.first == range.last) start else getString(R.string.pdf_range, start, barLabel(bars[range.last], range.last))
     }
 
     private fun needsMeterConfirmation(bars: List<PdfTabBar>): Boolean {
@@ -466,10 +467,10 @@ class PdfConvertActivity : AppCompatActivity() {
                                 bpm: Int?, needsMeter: Boolean) = column().apply {
         val untuned = entries.filter { it.second.tuning == null }
         val suggestedMeter = bars.firstOrNull { it.provisionalMeter }?.meter?.takeIf { needsMeter }
-        val suggestions = listOfNotNull("100 BPM（试听参考）".takeIf { bpm == null },
-            "标准调弦".takeIf { untuned.isNotEmpty() }, suggestedMeter?.let { "暂按 $it" })
+        val suggestions = listOfNotNull(getString(R.string.pdf_suggest_tempo).takeIf { bpm == null },
+            getString(R.string.pdf_suggest_tuning).takeIf { untuned.isNotEmpty() }, suggestedMeter?.let { getString(R.string.pdf_suggest_meter, it) })
         addView(label(suggestions.joinToString(" · "), 13f, AppUi.muted))
-        addView(button("应用建议设置") {
+        addView(button(getString(R.string.pdf_apply_suggestions)) {
             if (bpm == null) tempo = 100
             for ((index, track) in untuned) tuningOverrides[index] = track.standardPitches
             if (suggestedMeter != null) meterOverride = suggestedMeter
@@ -485,40 +486,40 @@ class PdfConvertActivity : AppCompatActivity() {
     private fun exportProblems(data: PageData, tracks: List<PdfTabTrack>, bars: List<PdfTabBar>,
                                bpm: Int?, needsMeter: Boolean): List<String> {
         if (bars.isEmpty()) return listOf(data.error ?: if (availableTracks().isEmpty()) {
-            "当前页没有识别到可导出的小节。请换一页，或选择清晰的吉他或贝斯 TAB 谱 PDF。"
-        } else "请选择包含可导出小节的声部。")
+            getString(R.string.pdf_problem_no_bars)
+        } else getString(R.string.pdf_problem_choose_tracks))
         return buildList {
-            if (bpm == null) add("缺少速度。请点击「设置速度」输入原谱的 BPM。")
+            if (bpm == null) add(getString(R.string.pdf_problem_tempo))
             val untuned = tracks.filter { it.tuning == null }
             if (untuned.isNotEmpty()) {
-                add("${untuned.joinToString("、", limit = 3) { it.name }}缺少调弦。请点击「设置调弦」确认各弦音高。")
+                add(getString(R.string.pdf_problem_tuning, untuned.joinToString(getString(R.string.list_separator), limit = 3) { it.name }))
             }
-            if (needsMeter) add("扫描谱的拍号尚未确认。请点击「确认拍号」核对原谱。")
+            if (needsMeter) add(getString(R.string.pdf_problem_meter))
             val range = selected?.takeIf { validRange(it, bars) }
             val toReview = (range ?: bars.indices).firstOrNull { bars[it].issues.isNotEmpty() }
             if (toReview != null) {
                 val bar = bars[toReview]
-                val location = if (bar.page == page) "" else "切到第 ${bar.page} 页，"
-                val issue = bar.issues.first().trimEnd('。', '！', '？')
-                add("${barLabel(bar, toReview)}待校对。$issue。请${location}点击「修正小节」，或选择不含待校对小节的范围。")
-            } else if (range == null) add("还未选择导出范围。请点击「选择小节范围」。")
+                val location = if (bar.page == page) "" else getString(R.string.pdf_problem_switch_page, bar.page)
+                val issue = bar.issues.first().trimEnd('。', '！', '？', '.', '!', '?')
+                add(getString(R.string.pdf_problem_review, barLabel(bar, toReview), issue, location))
+            } else if (range == null) add(getString(R.string.pdf_problem_range))
             if (range != null && pdfRangeHasPageGap(bars, range)) {
-                add("范围中间有跳过的谱页。请选择一段连续的谱页导出。")
+                add(getString(R.string.pdf_problem_gap))
             }
         }
     }
 
     private fun exportControls(problems: List<String>) = column().apply {
         val waiting = busy || pendingSave != null
-        if (!waiting && problems.isNotEmpty()) addView(label("无法保存 GP · ${problems.first()}", 13f, AppUi.muted).apply {
+        if (!waiting && problems.isNotEmpty()) addView(label(getString(R.string.pdf_cannot_save, problems.first()), 13f, AppUi.muted).apply {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         })
         val actions = row()
-        actions.addView(button("试听") { encode(true) }.apply { isEnabled = !waiting && problems.isEmpty() },
+        actions.addView(button(getString(R.string.sync_preview)) { encode(true) }.apply { isEnabled = !waiting && problems.isEmpty() },
             LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        actions.addView(button("保存 GP", problems.isEmpty()) { encode(false) }.apply { isEnabled = !waiting },
+        actions.addView(button(getString(R.string.pdf_save_gp), problems.isEmpty()) { encode(false) }.apply { isEnabled = !waiting },
             LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         addView(actions)
     }
@@ -535,8 +536,8 @@ class PdfConvertActivity : AppCompatActivity() {
 
     private fun chooseBarToCorrect(marks: List<EditableBar>) {
         if (busy || marks.isEmpty()) return
-        val labels = marks.map { "${it.track.name} · 第 ${it.bar.number} 小节" }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("选择当前页的小节").setItems(labels) { _, index -> editBar(marks[index]) }.show()
+        val labels = marks.map { getString(R.string.pdf_track_bar, it.track.name, it.bar.number) }.toTypedArray()
+        AlertDialog.Builder(this).setTitle(getString(R.string.pdf_choose_page_bar)).setItems(labels) { _, index -> editBar(marks[index]) }.show()
     }
 
     private fun editBar(entry: EditableBar) {
@@ -559,20 +560,20 @@ class PdfConvertActivity : AppCompatActivity() {
         val timingOnly = PdfRhythmRepair.isTimingOnly(bar)
         val mustConfirm = bar.issues.any { !isPdfMeasureLengthIssue(it, bar.meter) } || bar.review.isNotEmpty() || key in confirmedCorrections
         val confirmed = CheckBox(this).apply {
-            text = "已对照原谱确认指法与其他标记"
+            text = getString(R.string.pdf_confirmed_marks)
             isChecked = key in confirmedCorrections
             visibility = if (mustConfirm) View.VISIBLE else View.GONE
         }
-        val rest = button("补尾部休止符") {
+        val rest = button(getString(R.string.pdf_fill_rests)) {
             field.append("\n" + PdfTabCorrection.format(suggestedRests, track.strings))
         }
-        val duration = button("点选时值") { editBeatDuration(field) }
-        val audition = button("试听已识别音符") {
+        val duration = button(getString(R.string.pdf_pick_duration)) { editBeatDuration(field) }
+        val audition = button(getString(R.string.pdf_preview_recognized)) {
             val beats = try { PdfTabCorrection.parseBeats(bar, track.strings, field.text.toString()) }
             catch (error: PdfConversionException) { feedback.text = error.message; return@button }
             previewReviewBar(track, bar, beats)
         }
-        val batch = button("应用到同节奏小节") { confirmRhythmTargets(entry, field, batchTargets, dialog) }
+        val batch = button(getString(R.string.pdf_apply_same_rhythm)) { confirmRhythmTargets(entry, field, batchTargets, dialog) }
         fun updateBeatTools() {
             val beats = try { PdfTabCorrection.parseBeats(bar, track.strings, field.text.toString()) }
             catch (_: PdfConversionException) { emptyList() }
@@ -582,11 +583,11 @@ class PdfConvertActivity : AppCompatActivity() {
             val count = java.math.BigDecimal.valueOf(kotlin.math.abs(difference))
                 .setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
             feedback.text = when {
-                beats.isEmpty() -> "未识别到完整的音符组，可在高级文本编辑中录入。"
-                complete -> "时值已填满 ${bar.meter} 小节。"
-                difference > 0 -> "时值多出 $count 拍（以 ${bar.meter.unit} 分音符为一拍）。"
-                suggestedRests.isNotEmpty() -> "还差 $count 拍。原谱末尾有休止时，可直接补齐。"
-                else -> "还差 $count 拍（以 ${bar.meter.unit} 分音符为一拍）。"
+                beats.isEmpty() -> getString(R.string.pdf_feedback_empty)
+                complete -> getString(R.string.pdf_feedback_complete, bar.meter)
+                difference > 0 -> getString(R.string.pdf_feedback_over, count, bar.meter.unit)
+                suggestedRests.isNotEmpty() -> getString(R.string.pdf_feedback_short_rests, count)
+                else -> getString(R.string.pdf_feedback_short, count, bar.meter.unit)
             }
             rest.visibility = if (suggestedRests.isEmpty()) View.GONE else View.VISIBLE
             duration.isEnabled = beats.isNotEmpty()
@@ -597,16 +598,16 @@ class PdfConvertActivity : AppCompatActivity() {
                 else repair.applyTo(candidate)?.let { RhythmTarget(candidate, it) }
             }
             batch.visibility = if (batchTargets.isEmpty()) View.GONE else View.VISIBLE
-            batch.text = "同节奏修正 · ${batchTargets.size} 个小节"
+            batch.text = getString(R.string.pdf_batch_fix, batchTargets.size)
             recognized.removeAllViews()
-            recognized.addView(label("识别结果", 14f, bold = true))
+            recognized.addView(label(getString(R.string.pdf_recognized), 14f, bold = true))
             beats.take(if (showAllBeats) beats.size else 6).forEachIndexed { beatIndex, beat ->
                 recognized.addView(button(beatSummary(beat, track.strings, beatIndex)) { editBeatDuration(field, beatIndex) }.apply {
                     gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
                     minHeight = dp(42)
                 })
             }
-            if (beats.size > 6) recognized.addView(button(if (showAllBeats) "收起音符组" else "另有 ${beats.size - 6} 组") {
+            if (beats.size > 6) recognized.addView(button(if (showAllBeats) getString(R.string.pdf_collapse_groups) else getString(R.string.pdf_more_groups, beats.size - 6)) {
                 showAllBeats = !showAllBeats
                 updateBeatTools()
             })
@@ -617,9 +618,9 @@ class PdfConvertActivity : AppCompatActivity() {
             val sideBySide = resources.configuration.screenWidthDp >= 720
             val comparison = if (sideBySide) row().apply { gravity = android.view.Gravity.TOP } else column()
             val original = column().apply {
-                addView(label("原谱", 14f, bold = true))
+                addView(label(getString(R.string.pdf_source), 14f, bold = true))
                 sourceMeasure(bar)?.let { addView(it, LinearLayout.LayoutParams(MATCH_PARENT, dp(if (sideBySide) 166 else 118))) }
-                if (bar.reviewRegions.isNotEmpty()) addView(label("框内为需确认的位置", 13f, AppUi.muted))
+                if (bar.reviewRegions.isNotEmpty()) addView(label(getString(R.string.pdf_boxes_hint), 13f, AppUi.muted))
             }
             if (sideBySide) {
                 comparison.addView(original, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(10) })
@@ -639,19 +640,19 @@ class PdfConvertActivity : AppCompatActivity() {
             addView(audition)
             addView(batch)
             addView(confirmed)
-            addView(button("高级文本编辑") { advanced.visibility = if (advanced.visibility == View.VISIBLE) View.GONE else View.VISIBLE })
-            advanced.addView(label("每行填写时值与弦号-品位。和弦 4 1-3 2-0，休止符 8 R。\n8. ${track.strings}-3m 表示附点八分音符加闷音。推弦 ^1 表示一个半音，^0>2>0 表示推两个半音后释放。指法末尾加 ~ 表示与上一个同弦同品音延续。时值加 t 表示三连音，加 g 表示拍前装饰音。", 13f))
-            advanced.addView(label("泛音加 @类型品位。NH 自然、AH 人工、PH 拨片、TH 点弦、SH 半泛音、FB 反馈。${track.strings}-5@AH12 表示按第 5 品，触弦位置再高 12 品。@0 清除泛音。", 13f))
-            advanced.addView(label("快速拨弦在时值后加 r8、r16 或 r32。4r16 表示四分音符内按十六分音符反复拨弦。", 13f))
-            advanced.addView(label("颤音杆在时值后加 w 和音高偏移，单位为全音。4w0>-0.5>0 表示降半个全音再回原音。", 13f))
+            addView(button(getString(R.string.pdf_advanced_edit)) { advanced.visibility = if (advanced.visibility == View.VISIBLE) View.GONE else View.VISIBLE })
+            advanced.addView(label(getString(R.string.pdf_help_syntax, track.strings), 13f))
+            advanced.addView(label(getString(R.string.pdf_help_harmonics, track.strings), 13f))
+            advanced.addView(label(getString(R.string.pdf_help_tremolo), 13f))
+            advanced.addView(label(getString(R.string.pdf_help_whammy), 13f))
             advanced.addView(field)
             addView(advanced)
         }
         updateBeatTools()
         val scroll = ScrollView(this).apply { addView(form) }
-        dialog = AlertDialog.Builder(this).setTitle("第 ${bar.number} 小节 · ${bar.meter}").setView(scroll)
-            .setNegativeButton("取消", null).setPositiveButton("应用", null)
-            .setNeutralButton(if (corrections.containsKey(key)) "恢复识别" else null) { _, _ ->
+        dialog = AlertDialog.Builder(this).setTitle(getString(R.string.pdf_bar_meter_title, bar.number, bar.meter)).setView(scroll)
+            .setNegativeButton(getString(R.string.common_cancel), null).setPositiveButton(getString(R.string.common_apply), null)
+            .setNeutralButton(if (corrections.containsKey(key)) getString(R.string.pdf_restore_recognized) else null) { _, _ ->
                 corrections.remove(key); confirmedCorrections.remove(key); pageData?.let { showPage(it, selected) }
             }.show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -672,13 +673,13 @@ class PdfConvertActivity : AppCompatActivity() {
         val chosen = mutableSetOf<Int>()
         val form = column().apply {
             setPadding(dp(18), 0, dp(18), 0)
-            addView(label("对照原谱，勾选需要应用相同时值修正的小节。各小节保留自己的指法和技巧。", 14f))
+            addView(label(getString(R.string.pdf_same_rhythm_help), 14f))
         }
         lateinit var dialog: AlertDialog
         for (target in targets) {
             form.addView(CheckBox(this).apply {
-                val timing = target.beats.take(8).joinToString("、") { timingLabel(it) }
-                text = "第 ${target.bar.number} 小节\n$timing${if (target.beats.size > 8) "等 ${target.beats.size} 组" else ""}"
+                val timing = target.beats.take(8).joinToString(getString(R.string.list_separator)) { timingLabel(it) }
+                text = getString(R.string.pdf_target_bar, target.bar.number, timing) + if (target.beats.size > 8) getString(R.string.pdf_target_more, target.beats.size) else ""
                 setOnCheckedChangeListener { _, selected ->
                     if (selected) chosen.add(target.bar.number) else chosen.remove(target.bar.number)
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = chosen.isNotEmpty()
@@ -686,10 +687,10 @@ class PdfConvertActivity : AppCompatActivity() {
             })
             sourceMeasure(target.bar)?.let { form.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, dp(90))) }
         }
-        dialog = AlertDialog.Builder(this).setTitle("应用到同节奏小节")
+        dialog = AlertDialog.Builder(this).setTitle(getString(R.string.pdf_apply_same_rhythm))
             .setView(ScrollView(this).apply { addView(form) })
-            .setNegativeButton("返回", null)
-            .setPositiveButton("应用已选") { _, _ ->
+            .setNegativeButton(getString(R.string.common_back), null)
+            .setPositiveButton(getString(R.string.pdf_apply_selected)) { _, _ ->
                 val correctionsToSave = buildMap {
                     put("${entry.index}/${entry.bar.number}", field.text.toString())
                     for (target in targets) if (target.bar.number in chosen) {
@@ -706,20 +707,20 @@ class PdfConvertActivity : AppCompatActivity() {
 
     private fun beatSummary(beat: PdfTabBeat, strings: Int, index: Int): String {
         val name = timingLabel(beat)
-        val notes = beat.notes.sortedByDescending { it.string }.joinToString("、") { note ->
+        val notes = beat.notes.sortedByDescending { it.string }.joinToString(getString(R.string.list_separator)) { note ->
             val string = strings - note.string + 1
-            if (note.dead) "${string} 弦 X" else "${string} 弦 ${note.fret} 品"
+            if (note.dead) getString(R.string.pdf_note_dead, string) else getString(R.string.pdf_note_fret, string, note.fret)
         }
-        return "${index + 1}. $name · ${notes.ifEmpty { "休止" }}"
+        return "${index + 1}. $name · ${notes.ifEmpty { getString(R.string.entry_rest) }}"
     }
 
     private fun timingLabel(beat: PdfTabBeat): String = buildString {
-        if (beat.grace != null) append("装饰音 ")
-        if (beat.triplet) append("三连 ")
-        if (beat.dots > 0) append(if (beat.dots == 1) "附点" else "双附点")
+        if (beat.grace != null) append(getString(R.string.pdf_timing_grace)).append(' ')
+        if (beat.triplet) append(getString(R.string.pdf_timing_triplet)).append(' ')
+        if (beat.dots > 0) append(if (beat.dots == 1) getString(R.string.entry_dots) else getString(R.string.entry_double_dot))
         append(when (beat.denominator) {
-            1 -> "全音符"; 2 -> "二分音符"; 4 -> "四分音符"; 8 -> "八分音符"
-            16 -> "十六分音符"; 32 -> "三十二分音符"; else -> "六十四分音符"
+            1 -> getString(R.string.duration_whole); 2 -> getString(R.string.metronome_rhythm_half); 4 -> getString(R.string.metronome_rhythm_quarter); 8 -> getString(R.string.metronome_rhythm_eighth)
+            16 -> getString(R.string.metronome_rhythm_sixteenth); 32 -> getString(R.string.duration_32nd); else -> getString(R.string.duration_64th)
         })
     }
 
@@ -727,20 +728,20 @@ class PdfConvertActivity : AppCompatActivity() {
         val lines = field.text.lineSequence().map(String::trim).filter(String::isNotEmpty).toMutableList()
         val prefix = Regex("^\\d{1,2}")
         val values = listOf(1, 2, 4, 8, 16, 32, 64)
-        val names = arrayOf("全音符", "二分音符", "四分音符", "八分音符", "十六分音符", "三十二分音符", "六十四分音符")
+        val names = arrayOf(getString(R.string.duration_whole), getString(R.string.metronome_rhythm_half), getString(R.string.metronome_rhythm_quarter), getString(R.string.metronome_rhythm_eighth), getString(R.string.metronome_rhythm_sixteenth), getString(R.string.duration_32nd), getString(R.string.duration_64th))
         val groups = lines.mapIndexed { i, line ->
             val before = prefix.find(line)?.value?.toIntOrNull()
-            val name = names.getOrNull(before?.let(values::indexOf) ?: -1) ?: "时值待确认"
-            "第 ${i + 1} 组 · $name · ${line.substringAfter(' ').take(24)}"
+            val name = names.getOrNull(before?.let(values::indexOf) ?: -1) ?: getString(R.string.pdf_duration_unknown)
+            getString(R.string.pdf_group_item, i + 1, name, line.substringAfter(' ').take(24))
         }.toTypedArray()
         fun chooseDuration(beat: Int) {
-            AlertDialog.Builder(this).setTitle("第 ${beat + 1} 组选时值").setItems(names) { _, choice ->
+            AlertDialog.Builder(this).setTitle(getString(R.string.pdf_group_duration_title, beat + 1)).setItems(names) { _, choice ->
                 lines[beat] = lines[beat].replaceFirst(prefix, values[choice].toString())
                 field.setText(lines.joinToString("\n"))
             }.show()
         }
         if (group != null) chooseDuration(group)
-        else AlertDialog.Builder(this).setTitle("选择音符组或休止符").setItems(groups) { _, beat ->
+        else AlertDialog.Builder(this).setTitle(getString(R.string.pdf_choose_group)).setItems(groups) { _, beat ->
             chooseDuration(beat)
         }.show()
     }
@@ -765,8 +766,8 @@ class PdfConvertActivity : AppCompatActivity() {
 
             init {
                 setBackgroundColor(Color.WHITE)
-                contentDescription = (listOf("第 ${bar.number} 小节原谱") + bar.reviewRegions.map { it.label })
-                    .distinct().joinToString("。")
+                contentDescription = (listOf(getString(R.string.pdf_bar_source, bar.number)) + bar.reviewRegions.map { it.label })
+                    .distinct().joinToString(getString(R.string.sentence_separator))
             }
 
             override fun onDraw(canvas: Canvas) {
@@ -796,16 +797,16 @@ class PdfConvertActivity : AppCompatActivity() {
 
     private fun editMeter(current: PdfMeter) {
         if (busy) return
-        val beats = numberField("每小节拍数", current.beats.toString())
-        val unit = numberField("以几分音符为一拍", current.unit.toString())
+        val beats = numberField(getString(R.string.pdf_meter_beats), current.beats.toString())
+        val unit = numberField(getString(R.string.pdf_meter_unit), current.unit.toString())
         val form = column().apply { setPadding(dp(24), 0, dp(24), 0); addView(beats); addView(unit) }
-        val dialog = AlertDialog.Builder(this).setTitle("拍号设置").setView(form)
-            .setNegativeButton("取消", null).setPositiveButton("确认", null).show()
+        val dialog = AlertDialog.Builder(this).setTitle(getString(R.string.pdf_meter_settings)).setView(form)
+            .setNegativeButton(getString(R.string.common_cancel), null).setPositiveButton(getString(R.string.pdf_confirm), null).show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val count = beats.text.toString().toIntOrNull()
             val base = unit.text.toString().toIntOrNull()
-            if (count == null || count !in 1..32) beats.error = "请输入 1 到 32"
-            else if (base == null || base !in setOf(1, 2, 4, 8, 16, 32)) unit.error = "可输入 1、2、4、8、16 或 32"
+            if (count == null || count !in 1..32) beats.error = getString(R.string.pdf_meter_beats_error)
+            else if (base == null || base !in setOf(1, 2, 4, 8, 16, 32)) unit.error = getString(R.string.pdf_meter_unit_error)
             else { meterOverride = PdfMeter(count, base); dialog.dismiss(); pageData?.let { showPage(it, selected) } }
         }
     }
@@ -813,14 +814,14 @@ class PdfConvertActivity : AppCompatActivity() {
     private fun chooseTracks(tracks: List<PdfTabTrack>) {
         if (busy) return
         val chosen = selectedTracks?.toMutableSet() ?: tracks.indices.toMutableSet()
-        val values = tracks.map { "${it.name} · ${it.strings} 弦" }.toTypedArray()
-        val dialog = AlertDialog.Builder(this).setTitle("导出的声部")
+        val values = tracks.map { getString(R.string.pdf_track_strings, it.name, it.strings) }.toTypedArray()
+        val dialog = AlertDialog.Builder(this).setTitle(getString(R.string.pdf_export_tracks))
             .setMultiChoiceItems(values, BooleanArray(values.size) { it in chosen }) { _, index, checked ->
                 if (checked) chosen.add(index) else chosen.remove(index)
-            }.setNegativeButton("取消", null).setPositiveButton("确定", null).show()
+            }.setNegativeButton(getString(R.string.common_cancel), null).setPositiveButton(getString(R.string.common_ok_short), null).show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             if (chosen.isEmpty()) {
-                android.widget.Toast.makeText(this, "请选择至少一个声部。", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(this, getString(R.string.pdf_choose_one_track), android.widget.Toast.LENGTH_SHORT).show()
             } else {
                 selectedTracks = chosen.toSet()
                 dialog.dismiss()
@@ -834,9 +835,9 @@ class PdfConvertActivity : AppCompatActivity() {
         if (tracks.size == 1) { editTuning(0, tracks.first()); return }
         val options = tracks.mapIndexed { index, track ->
             val tuning = (tuningOverrides[index] ?: track.tuning)?.joinToString(" ", transform = PdfTabTuning::name)
-            "${track.name} · ${tuning ?: "待设置"}"
+            "${track.name} · ${tuning ?: getString(R.string.pdf_tuning_unset)}"
         }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("各声部调弦").setItems(options) { _, i -> editTuning(i, tracks[i]) }.show()
+        AlertDialog.Builder(this).setTitle(getString(R.string.pdf_tunings_title)).setItems(options) { _, i -> editTuning(i, tracks[i]) }.show()
     }
 
     private fun editTuning(index: Int, track: PdfTabTrack) {
@@ -848,28 +849,28 @@ class PdfConvertActivity : AppCompatActivity() {
         }
         val form = column().apply {
             setPadding(dp(24), 0, dp(24), 0)
-            addView(label("从第 1 弦到第 ${track.strings} 弦，输入带八度的音名，以空格分隔。", 14f))
+            addView(label(getString(R.string.pdf_tuning_help, track.strings), 14f))
             if (track.strings in 4..6) addView(row().apply {
                 fun preset(title: String, notes: List<Int>) {
                     addView(button(title) { field.setText(notes.joinToString(" ", transform = PdfTabTuning::name)) },
                         LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                 }
-                preset("标准贝斯", PdfTabTuning.standard(track.strings, true))
+                preset(getString(R.string.pdf_tuning_standard_bass), PdfTabTuning.standard(track.strings, true))
                 when (track.strings) {
-                    4 -> preset("降 D", listOf(43, 38, 33, 26))
-                    5 -> preset("高音 C", listOf(48, 43, 38, 33, 28))
-                    6 -> preset("标准吉他", PdfTabTuning.standard(6))
+                    4 -> preset(getString(R.string.pdf_tuning_drop_d), listOf(43, 38, 33, 26))
+                    5 -> preset(getString(R.string.pdf_tuning_high_c), listOf(48, 43, 38, 33, 28))
+                    6 -> preset(getString(R.string.pdf_tuning_standard_guitar), PdfTabTuning.standard(6))
                 }
             })
             addView(field)
         }
-        val dialog = AlertDialog.Builder(this).setTitle("${track.name} · 调弦").setView(form)
-            .setNegativeButton("取消", null).setPositiveButton("确定", null).show()
+        val dialog = AlertDialog.Builder(this).setTitle(getString(R.string.pdf_track_tuning_title, track.name)).setView(form)
+            .setNegativeButton(getString(R.string.common_cancel), null).setPositiveButton(getString(R.string.common_ok_short), null).show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val words = field.text.toString().trim().split(Regex("\\s+"))
             val parsed = words.mapNotNull(PdfTabTuning::parseNamedPitch)
             if (words.size != track.strings || parsed.size != track.strings) {
-                field.error = "请填写 ${track.strings} 个音名，如 E4 或 F#3。"
+                field.error = getString(R.string.pdf_tuning_error, track.strings)
             } else { tuningOverrides[index] = parsed; dialog.dismiss(); renderPage(); persistReview() }
         }
     }
@@ -878,11 +879,11 @@ class PdfConvertActivity : AppCompatActivity() {
         if (busy) return
         val field = numberField("BPM", bpm?.toString().orEmpty())
         val form = column().apply { setPadding(dp(24), 0, dp(24), 0); addView(field) }
-        val dialog = AlertDialog.Builder(this).setTitle("播放速度（BPM）").setView(form)
-            .setNegativeButton("取消", null).setPositiveButton("确定", null).show()
+        val dialog = AlertDialog.Builder(this).setTitle(getString(R.string.pdf_tempo_title)).setView(form)
+            .setNegativeButton(getString(R.string.common_cancel), null).setPositiveButton(getString(R.string.common_ok_short), null).show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val parsed = field.text.toString().toIntOrNull()
-            if (parsed == null || parsed !in 20..400) field.error = "请输入 20 到 400"
+            if (parsed == null || parsed !in 20..400) field.error = getString(R.string.pdf_tempo_error)
             else { tempo = parsed; dialog.dismiss(); renderPage(); persistReview() }
         }
     }
@@ -890,24 +891,24 @@ class PdfConvertActivity : AppCompatActivity() {
     private fun editRange(bars: List<PdfTabBar>) {
         if (busy) return
         val offset = bars.first().number.takeIf { start -> start > 0 && bars.withIndex().all { it.value.number == start + it.index } } ?: 1
-        val from = numberField("起始小节", ((selected?.first ?: 0) + offset).toString())
-        val to = numberField("结束小节", ((selected?.last ?: bars.lastIndex) + offset).toString())
+        val from = numberField(getString(R.string.loop_from_bar), ((selected?.first ?: 0) + offset).toString())
+        val to = numberField(getString(R.string.loop_to_bar), ((selected?.last ?: bars.lastIndex) + offset).toString())
         val form = column().apply {
             setPadding(dp(24), 0, dp(24), 0)
-            addView(label("可选 $offset–${offset + bars.lastIndex}。有待校对标记的小节需排除。", 14f))
+            addView(label(getString(R.string.pdf_range_help, offset, offset + bars.lastIndex), 14f))
             addView(from); addView(to)
         }
-        val dialog = AlertDialog.Builder(this).setTitle("选择小节范围").setView(form)
-            .setNegativeButton("取消", null).setPositiveButton("确定", null).show()
+        val dialog = AlertDialog.Builder(this).setTitle(getString(R.string.pdf_choose_range)).setView(form)
+            .setNegativeButton(getString(R.string.common_cancel), null).setPositiveButton(getString(R.string.common_ok_short), null).show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val first = from.text.toString().toIntOrNull()?.minus(offset)
             val last = to.text.toString().toIntOrNull()?.minus(offset)
             if (first == null || last == null || first !in bars.indices || last !in first..bars.lastIndex) {
-                to.error = "请输入有效的起止小节"
+                to.error = getString(R.string.pdf_range_error)
             } else if ((first..last).any { bars[it].issues.isNotEmpty() }) {
-                to.error = "所选范围包含待校对小节"
+                to.error = getString(R.string.pdf_range_unresolved)
             } else if (pdfRangeHasPageGap(bars, first..last)) {
-                to.error = "所选范围跨过无法识别的页，请分段导出。"
+                to.error = getString(R.string.pdf_range_gap)
             } else { selected = first..last; dialog.dismiss(); renderPage(); persistReview() }
         }
     }
@@ -921,30 +922,30 @@ class PdfConvertActivity : AppCompatActivity() {
         val needsMeter = needsMeterConfirmation(bars)
         val problems = exportProblems(data, tracks, bars, bpm, needsMeter)
         if (problems.isNotEmpty()) {
-            AlertDialog.Builder(this).setTitle(if (play) "现在无法试听" else "现在无法保存 GP")
+            AlertDialog.Builder(this).setTitle(if (play) getString(R.string.pdf_cannot_preview_title) else getString(R.string.pdf_cannot_save_title))
                 .setMessage(problems.joinToString("\n\n"))
-                .setPositiveButton("知道了", null).show()
+                .setPositiveButton(getString(R.string.common_ok), null).show()
             return
         }
         val range = checkNotNull(selected)
         val speed = checkNotNull(bpm)
         val extract = tracks.map { track -> track.copy(bars = track.bars.slice(range)) }
-        val name = if (wholeScore != null) sourceName else "$sourceName · 第 $page 页"
-        runTask("正在生成 GP…", { buildPreviewFile(name, speed, extract) },
-            failure = "无法生成 GP 文件。请检查储存空间，或选择较短的小节范围后重试。") { file ->
+        val name = if (wholeScore != null) sourceName else getString(R.string.pdf_source_page, sourceName, page)
+        runTask(getString(R.string.pdf_generating), { buildPreviewFile(name, speed, extract) },
+            failure = getString(R.string.pdf_generate_failed)) { file ->
             if (play) {
-                message = "已生成 ${range.count()} 小节 · ${tracks.size} 声部 · $speed BPM"
+                message = getString(R.string.pdf_generated, range.count(), tracks.size, speed)
                 updateStatus()
                 startActivity(Intent(this, PdfPreviewActivity::class.java).putExtra(PREVIEW_EXTRA, file.name))
             } else {
                 pendingSave = file
-                message = "请选择 GP 文件的保存位置。"
+                message = getString(R.string.pdf_choose_location)
                 try {
                     saveDocument.launch("$name.gp")
                 } catch (_: ActivityNotFoundException) {
                     pendingSave = null
                     file.delete()
-                    message = "无法打开保存窗口。请检查系统的「文件」应用是否已启用，再重试。"
+                    message = getString(R.string.pdf_picker_failed)
                 }
                 renderPage()
             }
@@ -957,10 +958,10 @@ class PdfConvertActivity : AppCompatActivity() {
         val speed = startTempo(bars, from) ?: 100
         val sampleBar = bar.copy(beats = beats + pdfTrailingRests(beats, bar.meter), issues = emptyList())
         val sample = track.copy(bars = listOf(sampleBar), tuning = track.tuning ?: track.standardPitches)
-        runTask("正在准备第 ${bar.number} 小节试听…", {
-            buildPreviewFile("校对试听 · 第 ${bar.number} 小节", speed, listOf(sample))
-        }, failure = "这小节的已识别音符暂时无法试听。") { file ->
-            message = "已准备第 ${bar.number} 小节试听 · 仅播放已识别的音符"
+        runTask(getString(R.string.pdf_preparing_bar_preview, bar.number), {
+            buildPreviewFile(getString(R.string.pdf_bar_preview_name, bar.number), speed, listOf(sample))
+        }, failure = getString(R.string.pdf_bar_preview_failed)) { file ->
+            message = getString(R.string.pdf_bar_preview_ready, bar.number)
             updateStatus()
             startActivity(Intent(this, PdfPreviewActivity::class.java).putExtra(PREVIEW_EXTRA, file.name)
                 .putExtra(REVIEW_PLAYBACK_EXTRA, true))
@@ -986,31 +987,31 @@ class PdfConvertActivity : AppCompatActivity() {
         pendingSave = null
         val uri = location.uri
         if (uri == null || file?.isFile != true) {
-            message = if (uri == null) "已取消保存，未写入 GP 文件。" else "待保存的 GP 临时文件已失效。请重新点击「保存 GP」。"
+            message = if (uri == null) getString(R.string.pdf_save_cancelled) else getString(R.string.pdf_save_expired)
             file?.delete()
             renderPage()
             return
         }
-        runTask("正在保存 GP…", {
+        runTask(getString(R.string.pdf_saving), {
             try {
                 file.inputStream().use { input ->
                     val out = contentResolver.openOutputStream(uri, "wt")
-                        ?: throw PdfConversionException("无法写入所选位置。请换到本机「下载」目录后重试。")
+                        ?: throw PdfConversionException(getString(R.string.pdf_error_write_location))
                     out.use { input.copyTo(it) }
                 }
             } catch (_: SecurityException) {
-                throw PdfConversionException("没有所选位置的写入权限。请重新选择保存位置。")
+                throw PdfConversionException(getString(R.string.pdf_error_write_permission))
             } finally {
                 file.delete()
             }
-        }, failure = "写入 GP 文件失败。请检查储存空间，或换到本机「下载」目录后重试。") {
-            message = "GP 文件已保存。"
+        }, failure = getString(R.string.pdf_save_failed)) {
+            message = getString(R.string.pdf_saved)
             updateStatus()
         }
     }
 
     private fun <T> runTask(working: String, operation: () -> T,
-                            failure: String = "无法完成 PDF 操作，请重新选择文件。", display: (T) -> Unit) {
+                            failure: String = getString(R.string.pdf_operation_failed), display: (T) -> Unit) {
         if (busy) return
         busy = true
         message = working
@@ -1044,12 +1045,12 @@ class PdfConvertActivity : AppCompatActivity() {
     }
 
     private fun updateStatus() {
-        status.text = message
+        status.text = message ?: getString(R.string.pdf_intro)
         progress.visibility = if (busy) View.VISIBLE else View.INVISIBLE
         picker.isEnabled = !busy
     }
 
-    private fun barLabel(bar: PdfTabBar, index: Int) = if (bar.number > 0) "第 ${bar.number} 小节" else "本页第 ${index + 1} 小节"
+    private fun barLabel(bar: PdfTabBar, index: Int) = if (bar.number > 0) getString(R.string.resume_bar, bar.number) else getString(R.string.pdf_page_bar, index + 1)
     private fun dp(value: Int) = AppUi.dp(this, value)
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     private fun row() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }

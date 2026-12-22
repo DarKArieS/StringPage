@@ -1,5 +1,7 @@
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import kotlin.math.roundToLong
 
 /** Maps the existing performance clock to integer native bend ticks. The full
@@ -13,7 +15,7 @@ object RseBendClock {
         // of this frame's rounding interval, excluding an exact half-frame tie.
         val edge=Math.nextDown(startFrame.toDouble()+elapsedFrames.toDouble()+.5)
         val tick=(performance.msToTick(edge*1000.0/sampleRate)-startTick)/2.0
-        require(tick.isFinite() && tick<Int.MAX_VALUE) { "弯音时值超出播放范围。" }
+        require(tick.isFinite() && tick<Int.MAX_VALUE) { appString(R.string.error_bend_out_of_range) }
         var candidate=kotlin.math.floor(tick).toInt().coerceAtLeast(0)
         val absolute=startFrame+elapsedFrames
         fun boundary(at: Int)=(performance.tickToMs(startTick+at.toDouble()*2.0)*sampleRate/1000.0).roundToLong()

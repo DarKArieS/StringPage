@@ -2,6 +2,8 @@
 
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import alphaTab.model.AccentuationType
 
 /** Uses the real RSE parser policy and native-verified tree search. Authored order
@@ -24,7 +26,7 @@ class FactorySampleSelector(private val bank: RseSoundBank) {
         val request = adapted.request.copy(coordinate = adapted.request.coordinate.copy(dynamic =
             NativeSampleGain.adjustedDynamic(adapted.request.coordinate.dynamic,flags,antiAccent)))
         val index = metadata.tree.find(request.articulation, request.coordinate)
-            ?: throw IllegalArgumentException("找不到对应的 RSE 采样。")
+            ?: throw IllegalArgumentException(appString(R.string.error_rse_sample_missing))
         val chosen = metadata.samples[index]
         val wave = chosen.waves.firstOrNull { it.pickup == "none" } ?: chosen.waves.first()
         val unresolved = adapted.incompleteSource || chosen.articulation != request.articulation ||

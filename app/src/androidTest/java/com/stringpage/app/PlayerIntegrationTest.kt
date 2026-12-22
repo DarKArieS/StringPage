@@ -87,7 +87,7 @@ class PlayerIntegrationTest {
             }
             awaitReady()
             ui {
-                assertEquals("音箱混音", activity.findViewById<Button>(R.id.audio_source).text.toString())
+                assertEquals(activity.getString(R.string.source_amp), activity.findViewById<Button>(R.id.audio_source).text.toString())
                 assertEquals(target, api.tickPosition, 30.0)
                 assertEquals(0.5, api.playbackSpeed, 0.001)
                 assertEquals(PlayerState.Paused, api.playerState)
@@ -321,7 +321,7 @@ class PlayerIntegrationTest {
         instrument.context.assets.open("no-audio.gp").use { input -> file.outputStream().use { input.copyTo(it) } }
         ui { activity.openUri(Uri.fromFile(file)) }
         await("score without embedded recording loads") { api.score?.backingTrack == null && activity.findViewById<Button>(R.id.play_pause).isEnabled }
-        ui { assertTrue(activity.findViewById<TextView>(R.id.playback_status).text.contains("没有可读取的内嵌音频")) }
+        ui { assertTrue(activity.findViewById<TextView>(R.id.playback_status).text.contains(activity.getString(R.string.status_no_embedded))) }
         file.delete()
     }
 
@@ -360,7 +360,7 @@ class PlayerIntegrationTest {
         demo()
         val file = File(instrument.targetContext.cacheDir, "broken.gp").apply { writeText("invalid score") }
         ui { activity.openUri(Uri.fromFile(file)) }
-        await("failed import is reported") { activity.findViewById<TextView>(R.id.playback_status).text.contains("导入失败") }
+        await("failed import is reported") { activity.findViewById<TextView>(R.id.playback_status).text.contains(activity.getString(R.string.status_import_failed)) }
         ui { assertEquals("Morning Strings", api.score!!.title) }
         file.delete()
     }

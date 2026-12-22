@@ -1,6 +1,8 @@
 @file:OptIn(kotlin.contracts.ExperimentalContracts::class, ExperimentalUnsignedTypes::class)
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import com.stringpage.app.GuitarAmp
 import com.stringpage.app.GuitarAmpSettings
 import com.stringpage.app.AmpStems
@@ -61,7 +63,7 @@ object FactoryScoreRenderer {
                     cancelled, progress) { mixed, _, count ->
                     for (i in 0 until count * 2) {
                         val sample = mixed[i]
-                        require(sample.isFinite()) { "生成音频包含无效数据。" }
+                        require(sample.isFinite()) { appString(R.string.error_render_invalid) }
                         peak = maxOf(peak, kotlin.math.abs(sample))
                         if (kotlin.math.abs(sample) > 1f) clipped++
                         val value = (sample.coerceIn(-1f, 1f) * 32767f).roundToInt()
@@ -92,7 +94,7 @@ object FactoryScoreRenderer {
         val slots: List<Int?> = if (audible == guitars) guitars.toList() else guitars.toList() + null
         val bytes = (performance.durationMs * SAMPLE_RATE / 1000.0).roundToLong() * PcmStem.FRAME_BYTES * slots.size
         require(bytes <= minOf(512L * 1024 * 1024, directory.usableSpace - 64L * 1024 * 1024)) {
-            "采样干声需要更多可用空间，请减少参与播放的声部。"
+            appString(R.string.error_factory_no_space)
         }
         val paths = ArrayList<File>()
         val writers = linkedMapOf<Int?, PcmStem.Writer>()
@@ -128,17 +130,17 @@ object FactoryScoreRenderer {
     ): MixStats {
         require(transposition in -12..12)
         val notes = performance.notes.filter { it.track !in mutedTracks && it.velocity > 0 }
-        require(notes.isNotEmpty()) { "没有参与播放的音符。" }
+        require(notes.isNotEmpty()) { appString(R.string.error_factory_no_notes) }
         val totalFrames = (performance.durationMs * SAMPLE_RATE / 1000.0).roundToLong()
-        require(totalFrames in 1..(256L * 1024 * 1024 / 4)) { "乐谱过长，生成音频不能超过 256 MB。" }
+        require(totalFrames in 1..(256L * 1024 * 1024 / 4)) { appString(R.string.error_factory_too_long) }
         fun frame(ms: Double) = (ms * SAMPLE_RATE / 1000.0).roundToLong().coerceAtLeast(0)
-        fun checkActive() { check(!cancelled() && !Thread.currentThread().isInterrupted) { "已取消准备。" } }
+        fun checkActive() { check(!cancelled() && !Thread.currentThread().isInterrupted) { appString(R.string.error_preparation_cancelled) } }
         val selectors = HashMap<File, FactorySampleSelector>()
         var substitutions = performance.rsePartialTechniques
         val sources = notes.associate { note ->
             checkActive()
             val item = bindings[Route(note.track, note.midi)] ?: bindings[Route(note.track)]
-                ?: throw IllegalArgumentException("声部 ${note.track + 1} 尚未分配音色库。")
+                ?: throw IllegalArgumentException(appString(R.string.error_factory_track_unassigned, note.track + 1))
             val selected = selectors.getOrPut(item.file) { FactorySampleSelector(item.bank) }.select(note)
             if (selected.substitutedArticulation) substitutions++
             note.id to Source(item, selected.wave, if (bindings.containsKey(Route(note.track,note.midi))) 0 else transposition,
@@ -161,7 +163,7 @@ object FactoryScoreRenderer {
             val reader = Gp7Bank.open(source.item.file)
             val metadata = reader.readAudioMetadata(source.wave.entry)
             val raw = BankSampleDecoder.decode(source.item.file, source.wave.entry.offset, source.wave.entry.length, cancelled)
-            require(raw.sampleRate.toLong() == metadata.sampleRate) { "采样解码后的采样率与音色库不一致。" }
+            require(raw.sampleRate.toLong() == metadata.sampleRate) { appString(R.string.error_bank_rate_mismatch) }
             val decoded = NativeSourceRateConverter.normalize(raw, cancelled)
             val audio = Audio(decoded, metadata)
             val bytes = decoded.samples.size.toLong() * 4
@@ -202,12 +204,12 @@ object FactoryScoreRenderer {
                             voices.firstOrNull { it.event.id == event.id }?.releaseAt = position
                             channel(event.track, event.channel).noteWheels.remove(event.midi)
                         } else {
-                            require(voices.size < 128) { "同时发声过多，请减少参与播放的声部。" }
+                            require(voices.size < 128) { appString(R.string.error_factory_polyphony) }
                             val source = sources.getValue(event.id); val audio = load(source)
                             val distinct = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Audio, Boolean>())
                             distinct.add(audio); voices.forEach { distinct.add(it.audio) }
                             val activeBytes = distinct.sumOf { it.decoded.samples.size.toLong() * 4 }
-                            require(activeBytes <= 64L * 1024 * 1024) { "同时发声的采样过大，请减少声部。" }
+                            require(activeBytes <= 64L * 1024 * 1024) { appString(R.string.error_factory_voice_memory) }
                             val loop = NativeStreamPolicy.forwardLoop(source.wave.file,
                                 audio.metadata.sampler?.loops.orEmpty(), audio.decoded.frames, audio.metadata.sampleRate.toInt())
                             val basePitch = if (source.nativeMidi < 0) 0.0 else event.midi - source.nativeMidi + source.transposition.toDouble()
@@ -221,7 +223,7 @@ object FactoryScoreRenderer {
                             val loopStart = audio.metadata.sampler?.loops?.firstOrNull()?.start ?: 0L
                             val start = NativeSampleStart.initialFrame(envelope.startingCuePoint,
                                 NativeSampleStart.decoderStreamCuePoints(audio.metadata.nativeCues.map { it.sampleOffset.toInt().toLong() }),loopStart,envelope.userDefinedFrame)
-                            require(start <= audio.decoded.frames) { "采样起点超出可播放音频。" }
+                            require(start <= audio.decoded.frames) { appString(R.string.error_factory_sample_start) }
                             val decoderGain = NativeSampleGain.DEFAULT_DECODER_GAIN * RseBankMetadata.waveGain(source.wave)
                             val voiceStart=position
                             val voice = NativeSampleVoice(audio.decoded, SAMPLE_RATE, basePitch, gain, source.pitchCorrection,

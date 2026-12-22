@@ -21,7 +21,7 @@ class GpBatchImporter(private val context: Context, private val library: RecentL
         var transient = 0
         for ((index, uri) in selected.withIndex()) {
             if (cancelled.get() || Thread.currentThread().isInterrupted) break
-            progress(index, selected.size, "正在校验第 ${index + 1} 份乐谱")
+            progress(index, selected.size, context.getString(R.string.import_validating, index + 1))
             var newGrant = false
             try {
                 if (uri.scheme == "content" && uri !in existingGrants && persistGrants) {
@@ -39,16 +39,16 @@ class GpBatchImporter(private val context: Context, private val library: RecentL
                 }
                 if (error is InterruptedException) { cancelled.set(true); break }
                 if (error !is Exception && error !is alphaTab.AlphaTabError) throw error
-                val label = runCatching { reader.name(uri) }.getOrDefault("第 ${index + 1} 份乐谱")
+                val label = runCatching { reader.name(uri) }.getOrDefault(context.getString(R.string.import_nth_score, index + 1))
                 val reason = when (error) {
-                    is alphaTab.AlphaTabError -> "乐谱数据不完整或格式暂不支持。"
-                    is java.io.FileNotFoundException -> "文件不存在或已被移动。"
-                    is SecurityException -> "无法读取文件，请重新选择并授予读取权限。"
+                    is alphaTab.AlphaTabError -> context.getString(R.string.import_failure_format)
+                    is java.io.FileNotFoundException -> context.getString(R.string.import_failure_missing)
+                    is SecurityException -> context.getString(R.string.import_failure_permission)
                     is IllegalArgumentException -> error.userMessage(context, R.string.error_invalid_gp_file).take(100)
-                    else -> "读取失败，请检查文件是否完整且仍可访问。"
+                    else -> context.getString(R.string.import_failure_other)
                 }
                 failures.add(Failure(label, reason))
-                progress(index + 1, selected.size, "$label · 未导入")
+                progress(index + 1, selected.size, context.getString(R.string.import_item_failed, label))
             }
         }
         library.addBatch(imported)

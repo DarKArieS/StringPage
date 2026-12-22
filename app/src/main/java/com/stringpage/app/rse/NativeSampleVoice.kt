@@ -1,5 +1,8 @@
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
+
 /** PCM bridge to the recovered 32-frame native resampler. Source loops retain
  * their exclusive boundary while the caller applies the native release fade.
  * Source-rate conversion is performed once, before this voice is constructed;
@@ -32,7 +35,7 @@ class NativeSampleVoice(
 
     init {
         require(outputRate in 8000..192000 && semitones.isFinite() && gain.isFinite() && gain >= 0f && pitchCorrection.isFinite())
-        require(audio.sampleRate == outputRate) { "源采样必须先转换到播放采样率。" }
+        require(audio.sampleRate == outputRate) { appString(R.string.error_sample_rate_unconverted) }
         require(startingFrame in 0..audio.frames)
         require(decoderGain.isFinite() && decoderGain >= 0f && sampleGain.isFinite() && sampleGain >= 0f)
         require((loopStart == null) == (loopEndExclusive == null))

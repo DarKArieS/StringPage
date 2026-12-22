@@ -7,23 +7,44 @@ language is Simplified Chinese; translations go in `values-<locale>/strings.xml`
 
 - **No user-facing literals in Kotlin.** Use `getString(R.string.…)` / `setTitle(R.string.…)`.
   Logs, file formats, GP/RSE keys and other non-UI text stay as plain strings.
+- **Code without a `Context`** (models, recognizers, enums, exceptions) calls
+  `appString(R.string.…, args)`. `AppStrings` is initialized by `StringPageApp` and resolves in
+  the current locale at call time. Never store the result in a process-wide value (an enum
+  constructor argument, an `object` property, a top-level `val`): use a getter
+  (`val label get() = appString(…)`) so it follows a locale change.
 - **Key names:** `<area>_<purpose>`, e.g. `library_sort_title`. Words reused across screens use
-  `common_*` (`common_cancel`, `common_save`, …); error texts use `error_*`.
+  `common_*` (`common_cancel`, `common_save`, …); error texts use `error_*`. Before adding a key,
+  look for an existing one with the same text and meaning.
 - **Variables:** use positional arguments (`%1$s`, `%2$d`), never string concatenation, so a
-  translation can reorder them. Counts use `<plurals>` (Chinese only needs `other`; English
-  will add `one`).
-- **Labels on enums and model classes** hold `@StringRes val label: Int`, not a `String`, and are
-  resolved where they are shown. Persist the enum `name`, never its label.
-- **Errors:** model code without a `Context` throws `LocalizedException(R.string.…, args)`.
-  Every place that shows an error calls `error.userMessage(context, R.string.error_…)` instead of
-  reading `error.message`. Convert a file's display sites before its throwers.
-- **Tests** assert on `R.string` lookups or view IDs, not on literal Chinese text.
+  translation can reorder them. `%1$s` is the safe default: it accepts any type. Counts use
+  `<plurals>` (Chinese only needs `other`; English will add `one`). Separators inside joined
+  lists are resources too: `list_separator` (、) and `sentence_separator` (。).
+- **Percent signs:** in a string that takes arguments write `%%`. A string with a bare `%` and no
+  arguments is marked `formatted="false"` and must be read with `getString(id)` without
+  arguments; the helpers (`AppStrings.get`, `userMessage`) already skip formatting when there are
+  no arguments.
+- **Whitespace:** aapt collapses repeated spaces and trims the ends. Wrap a value in `"…"` when
+  its spacing matters (`"版本 %1$d   ·   %2$s"`).
+- **Labels on enums** hold `@StringRes private val labelRes: Int` and expose
+  `val label: String get() = appString(labelRes)`. Persist the enum `name`, never its label.
+- **Errors:** model code throws `LocalizedException(R.string.…, args)` (or calls
+  `requireLocalized`), or `require(…) { appString(R.string.…) }` where `.message` is read directly.
+  Every place that shows an error calls `error.userMessage(context, R.string.error_…)`.
+  PDF parsing uses `pdfRequire(condition, R.string.…, args)`, which only looks the text up when
+  the check fails; keep it that way in per-element loops.
+- **Recognition issues are compared as text** (`PdfTabBar.issues`). The code that creates an issue
+  and the code that recognizes it must use the same key, e.g. `pdf_issue_rhythm_short`.
+- **Intentional non-resource Chinese:** track-name detection data (`PdfTabTuning.bassLabel`,
+  the `"吉他"` check in `PracticeToneMidi`) matches names written in score files. It is not UI text.
+- **Tests** assert on `R.string` lookups or view IDs, not on literal Chinese text. Older tests
+  still match literal text; they pass while the default language is the only one, and should be
+  moved to `R.string` before a translation is added.
 
 ## Progress
 
 | Area | Status |
 |---|---|
-| Error display sites (except PDF conversion) | done |
-| `LibraryHome.kt` | done |
-| PDF conversion (`PdfConversionException`, `pdfRequire`) | todo |
-| Remaining UI files | todo |
+| All Kotlin UI, model, PDF and RSE text | done |
+| `strings.xml` (Simplified Chinese source) | done, ~1,300 entries |
+| Older androidTests that match literal Chinese text | todo |
+| First translation (`values-zh-rTW`, `values-en`, …) | todo |

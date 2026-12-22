@@ -33,25 +33,25 @@ internal class FocusTransport(
             setOnClickListener { click() }
         }
 
-    private val leave = control("退出全屏", "close", exit).apply { id = R.id.focus_exit }
-    private val voice = control("选择声部", "", chooseTrack)
-    private val previous = control("向上翻谱", "up", { page(-1) }).apply { id = R.id.focus_previous }
-    private val toggle = control("播放", "play", play, true).apply { id = R.id.focus_play }
-    private val next = control("向下翻谱", "down", { page(1) }).apply { id = R.id.focus_next }
-    private val measure = control("小节导航", "", jump).apply {
+    private val leave = control(context.getString(R.string.reader_exit_full_screen), "close", exit).apply { id = R.id.focus_exit }
+    private val voice = control(context.getString(R.string.menu_choose_track), "", chooseTrack)
+    private val previous = control(context.getString(R.string.focus_page_up), "up", { page(-1) }).apply { id = R.id.focus_previous }
+    private val toggle = control(context.getString(R.string.playback_play), "play", play, true).apply { id = R.id.focus_play }
+    private val next = control(context.getString(R.string.focus_page_down), "down", { page(1) }).apply { id = R.id.focus_next }
+    private val measure = control(context.getString(R.string.navigation_title), "", jump).apply {
         id = R.id.focus_measure
         setTextColor(AppUi.accent)
         fontFeatureSettings = "'tnum'"
     }
-    private val speed = control("播放速度", "", changeSpeed)
-    private val repeat = control("循环练习", "loop", loop)
-    private val follow = control("回到播放位置", "location", resume).apply {
+    private val speed = control(context.getString(R.string.speed_heading), "", changeSpeed)
+    private val repeat = control(context.getString(R.string.focus_loop), "loop", loop)
+    private val follow = control(context.getString(R.string.playback_follow), "location", resume).apply {
         id = R.id.focus_follow
         setTextColor(AppUi.accent)
         background = AppUi.ripple(context, AppUi.selected, 14)
         visibility = GONE
     }
-    private val settings = control("谱面设置", "score", display)
+    private val settings = control(context.getString(R.string.menu_score_settings), "score", display)
     private var bar = 1
     private var total = 1
 
@@ -74,21 +74,21 @@ internal class FocusTransport(
     fun updateBar(number: Int, count: Int) {
         bar = number
         total = count
-        measure.text = if (width < dp(405)) "$bar" else "第 $bar / $total 小节"
-        measure.contentDescription = "第 $bar 小节，共 $total 小节，打开小节导航"
+        measure.text = if (width < dp(405)) "$bar" else context.getString(R.string.focus_bar, bar, total)
+        measure.contentDescription = context.getString(R.string.focus_bar_description, bar, total)
     }
 
     fun updatePlay(playing: Boolean) {
-        toggle.contentDescription = if (playing) "暂停" else "播放"
+        toggle.contentDescription = if (playing) context.getString(R.string.playback_pause) else context.getString(R.string.playback_play)
         toggle.tooltipText = toggle.contentDescription
         toggle.setCompoundDrawables(AppUi.icon(context, if (playing) "pause" else "play", AppUi.onAccent, 20), null, null, null)
     }
 
     fun updateInfo(name: CharSequence, percentage: Int, enabled: Boolean) {
         voice.text = name
-        voice.contentDescription = "声部 $name"
+        voice.contentDescription = context.getString(R.string.track_number, name)
         speed.text = "$percentage%"
-        speed.contentDescription = "播放速度 $percentage%"
+        speed.contentDescription = context.getString(R.string.focus_speed_description, percentage)
         for (button in listOf(toggle, measure, speed, repeat, voice)) {
             button.isEnabled = enabled
             button.alpha = if (enabled) 1f else .5f

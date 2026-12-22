@@ -63,7 +63,7 @@ class FactoryPlaybackIntegrationTest {
                 assertTrue(activity.practice.setMetronomeBpm(132))
                 activity.acceptFactoryAudio(score, prepared)
             }
-            await("factory score ready") { button.isEnabled && activity.findViewById<Button>(R.id.audio_source).text == "原厂采样" }
+            await("factory score ready") { button.isEnabled && activity.findViewById<Button>(R.id.audio_source).text == activity.getString(R.string.source_factory) }
             val stream = ui {
                 assertSame(originalAudio, api.score!!.backingTrack!!.rawAudioFile)
                 assertEquals(syncCount, score.masterBars.sumOf { it.syncPoints?.length?.toInt() ?: 0 })
@@ -102,7 +102,7 @@ class FactoryPlaybackIntegrationTest {
             assertTrue("Loop is already queued on the same audio stream", stream.completedLoops > 0)
             ui { api.pause(); activity.switchSource(true) }
             await("original embedded recording restored without recreating the external player") {
-                button.isEnabled && activity.findViewById<Button>(R.id.audio_source).text == "内嵌原曲"
+                button.isEnabled && activity.findViewById<Button>(R.id.audio_source).text == activity.getString(R.string.source_embedded)
             }
             await("Prepared stems removed on source change") { prepared.stems.parts.none { it.original.file.exists() } }
             ui { button.performClick() }

@@ -1,5 +1,7 @@
 package com.stringpage.app.pdf
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import kotlin.math.abs
 
 internal enum class PdfHarmonicKind(val code: String) {
@@ -56,11 +58,11 @@ internal object PdfTabHarmonics {
             val remaining = direct + unresolved
             val assignments = continued + assign(available, remaining)
             if (remaining.any { mark -> assignments.none { it.second == mark } }) {
-                review.add("和弦中的泛音类型或弦号需核对")
+                review.add(appString(R.string.pdf_review_chord_harmonic))
             }
             for ((anchor, mark) in assignments) {
                 val printed = anchor.note.harmonic
-                if (printed == null) review.add("谱面未标泛音触弦位置，按高八度试听，请核对")
+                if (printed == null) review.add(appString(R.string.pdf_review_harmonic_position))
                 anchor.note = anchor.note.copy(harmonic = PdfHarmonic(mark.kind, printed?.node ?: 12.0))
             }
             assignments.groupBy({ it.second }, { it.first.note.string }).forEach { (mark, strings) ->

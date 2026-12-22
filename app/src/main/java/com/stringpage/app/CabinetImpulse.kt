@@ -36,12 +36,12 @@ internal data class CabinetImpulse(val name: String, val coefficients: List<Floa
                 if (count < 0) break
                 length += count
             }
-            require(length <= MAX_WAVE_BYTES) { "箱体 IR 文件不能超过 2 MB。" }
+            require(length <= MAX_WAVE_BYTES) { appString(R.string.error_ir_too_large) }
             val wave = ByteBuffer.wrap(bytes, 0, length).order(ByteOrder.LITTLE_ENDIAN)
             fun tag(at: Int, value: String) = value.indices.all { bytes[at + it] == value[it].code.toByte() }
-            require(length >= 12 && tag(0, "RIFF") && tag(8, "WAVE")) { "请选择 RIFF WAV 格式的箱体 IR。" }
+            require(length >= 12 && tag(0, "RIFF") && tag(8, "WAVE")) { appString(R.string.error_ir_not_wav) }
             val end = wave.getInt(4).toLong() + 8L
-            require(end in 12..length.toLong()) { "WAV 文件不完整。" }
+            require(end in 12..length.toLong()) { appString(R.string.error_wav_incomplete) }
             var format = -1
             var formatLength = 0
             var data = -1
@@ -50,14 +50,14 @@ internal data class CabinetImpulse(val name: String, val coefficients: List<Floa
             while (offset + 8 <= end) {
                 val chunkLength = wave.getInt(offset + 4)
                 val start = offset + 8
-                require(chunkLength >= 0 && start.toLong() + chunkLength <= end) { "WAV 数据块不完整。" }
+                require(chunkLength >= 0 && start.toLong() + chunkLength <= end) { appString(R.string.error_wav_chunk) }
                 when {
                     format < 0 && tag(offset, "fmt ") -> { format = start; formatLength = chunkLength }
                     data < 0 && tag(offset, "data") -> { data = start; dataLength = chunkLength }
                 }
                 offset = start + chunkLength + (chunkLength and 1)
             }
-            require(format >= 0 && formatLength >= 16 && data >= 0) { "WAV 缺少音频格式或采样数据。" }
+            require(format >= 0 && formatLength >= 16 && data >= 0) { appString(R.string.error_wav_missing_format) }
             var encoding = wave.getShort(format).toInt() and 0xffff
             val channels = wave.getShort(format + 2).toInt()
             val rate = wave.getInt(format + 4)
@@ -70,9 +70,9 @@ internal data class CabinetImpulse(val name: String, val coefficients: List<Floa
             val pcm = encoding == 1 && bits in setOf(16, 24, 32)
             val floating = encoding == 3 && bits == 32
             require((pcm || floating) && channels in 1..2 && rate in 8000..192000 && stride == channels * (bits / 8)) {
-                "支持单声道或双声道 WAV，采样率 8–192 kHz，16／24／32 位 PCM 或 32 位浮点。"
+                appString(R.string.error_wav_unsupported)
             }
-            require(dataLength >= stride && dataLength % stride == 0) { "WAV 的采样数据不完整。" }
+            require(dataLength >= stride && dataLength % stride == 0) { appString(R.string.error_wav_data_incomplete) }
             // A stereo IR uses its left microphone channel. Summing can cancel out-of-phase taps.
             val source = DoubleArray(dataLength / stride) { frame ->
                 val at = data + frame * stride
@@ -84,9 +84,9 @@ internal data class CabinetImpulse(val name: String, val coefficients: List<Floa
                     else -> wave.getInt(at) / 2147483648.0
                 }
             }
-            require(source.all { it.isFinite() && abs(it) <= 8.0 }) { "WAV 含有无效采样。" }
+            require(source.all { it.isFinite() && abs(it) <= 8.0 }) { appString(R.string.error_wav_invalid_samples) }
             val peak = source.maxOf { abs(it) }
-            require(peak >= 1e-5) { "WAV 没有可用的箱体响应。" }
+            require(peak >= 1e-5) { appString(R.string.error_ir_no_response) }
             val onset = source.indexOfFirst { abs(it) >= peak * 0.008 }
             val aligned = source.copyOfRange(onset, source.size)
             val ratio = RATE.toDouble() / rate
@@ -108,9 +108,9 @@ internal data class CabinetImpulse(val name: String, val coefficients: List<Floa
                 }
                 sqrt(real * real + imag * imag)
             }
-            require(peakBand >= 1e-7) { "WAV 在吉他频段内没有可用响应。" }
+            require(peakBand >= 1e-7) { appString(R.string.error_ir_no_guitar_band) }
             val normalization = 0.85 / maxOf(peakBand, samples.maxOf { abs(it) })
-            return CabinetImpulse(name.take(100).ifBlank { "自定义箱体 IR" }, samples.map { (it * normalization).toFloat() })
+            return CabinetImpulse(name.take(100).ifBlank { appString(R.string.amp_custom_ir_name) }, samples.map { (it * normalization).toFloat() })
         }
 
         private fun resample(input: DoubleArray, ratio: Double, count: Int): DoubleArray {

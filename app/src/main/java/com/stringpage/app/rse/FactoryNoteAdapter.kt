@@ -2,6 +2,8 @@
 
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import alphaTab.model.HarmonicType
 import alphaTab.model.Note
 import alphaTab.model.PickStroke
@@ -24,7 +26,7 @@ object FactoryNoteAdapter {
         val staff = note?.beat?.voice?.bar?.staff
         val score = staff?.track?.score
         require(score == null || GpRseProperties.failure(score) == null) {
-            "无法读取原谱的原厂音源设置，请重新保存 GP 文件后再试。"
+            appString(R.string.error_rse_settings_unreadable)
         }
         val properties = score?.let(GpRseProperties::get)?.track(event.track)
         val dynamic = RseNoteCoordinate.dynamicFromString(note?.beat?.dynamics?.name ?: "MF")

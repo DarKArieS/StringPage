@@ -76,45 +76,45 @@ internal class ReaderNavigation(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(6), dp(14), dp(8))
         }
-        val dialog = AlertDialog.Builder(context).setTitle("小节导航")
-            .setView(body).setNegativeButton("关闭", null).create()
+        val dialog = AlertDialog.Builder(context).setTitle(context.getString(R.string.navigation_title))
+            .setView(body).setNegativeButton(context.getString(R.string.common_close), null).create()
         val field = EditText(context).apply {
             id = R.id.reader_jump
             inputType = InputType.TYPE_CLASS_NUMBER
             setSingleLine()
             setText(current.toString())
             setSelectAllOnFocus(true)
-            contentDescription = "输入小节号"
+            contentDescription = context.getString(R.string.navigation_bar_input)
             gravity = Gravity.CENTER
         }
         fun target(): Int? {
             val value = field.text.toString().toIntOrNull()
             if (value != null && value in 1..count) return value
-            field.error = "请输入 1 到 $count 之间的数字"
+            field.error = context.getString(R.string.navigation_bar_error, count)
             return null
         }
         fun seek(number: Int) {
             if (goto(number)) dialog.dismiss()
-            else Toast.makeText(context, "暂时无法跳到这个小节", Toast.LENGTH_SHORT).show()
+            else Toast.makeText(context, context.getString(R.string.navigation_jump_failed), Toast.LENGTH_SHORT).show()
         }
         fun add(number: Int) { dialog.dismiss(); edit(number) }
         val line = row()
         line.addView(field, LinearLayout.LayoutParams(0, dp(52), 1f))
         line.addView(label("/ $count", AppUi.muted))
-        line.addView(label("跳转", AppUi.onAccent).apply {
+        line.addView(label(context.getString(R.string.navigation_jump), AppUi.onAccent).apply {
             background = AppUi.primaryAction(context, 14)
             gravity = Gravity.CENTER
             setOnClickListener { target()?.let(::seek) }
         }, LinearLayout.LayoutParams(dp(68), dp(48)))
         field.setOnEditorActionListener { _, _, _ -> target()?.let(::seek); true }
         body.addView(line)
-        body.addView(label("给所选小节添加或修改书签", AppUi.accent).apply {
+        body.addView(label(context.getString(R.string.navigation_bookmark_hint), AppUi.accent).apply {
             gravity = Gravity.CENTER
             setOnClickListener { target()?.let(::add) }
         }, LinearLayout.LayoutParams(-1, dp(48)))
         val numbers = (sections.keys + notes.keys).sorted()
         if (numbers.isEmpty()) {
-            body.addView(label("书签和谱中的段落会在这里显示", AppUi.muted).apply { gravity = Gravity.CENTER })
+            body.addView(label(context.getString(R.string.navigation_empty), AppUi.muted).apply { gravity = Gravity.CENTER })
         } else {
             body.addView(ListView(context).apply {
                 dividerHeight = dp(1)
@@ -135,7 +135,7 @@ internal class ReaderNavigation(
                                 setImageDrawable(AppUi.icon(context, if (n in notes) "edit" else "add", AppUi.accent, 20))
                                 setPadding(dp(14), dp(14), dp(14), dp(14))
                                 isFocusable = false
-                                contentDescription = "编辑第 $n 小节书签"
+                                contentDescription = context.getString(R.string.bookmark_edit_description, n)
                                 setOnClickListener { add(n) }
                             }, LinearLayout.LayoutParams(dp(48), dp(48)))
                         }
@@ -149,21 +149,21 @@ internal class ReaderNavigation(
 
     private fun edit(number: Int) {
         val field = EditText(context).apply {
-            hint = "例如，副歌第二遍的推弦"
+            hint = context.getString(R.string.bookmark_hint)
             filters = arrayOf(InputFilter.LengthFilter(100))
             maxLines = 3
             setText(notes[number].orEmpty())
             selectAll()
         }
-        val dialog = AlertDialog.Builder(context).setTitle("第 $number 小节 · 本机书签")
+        val dialog = AlertDialog.Builder(context).setTitle(context.getString(R.string.bookmark_title, number))
             .setView(row().apply {
                 setPadding(dp(22), dp(8), dp(22), dp(8))
                 addView(field, LinearLayout.LayoutParams(-1, -2))
-            }).setNegativeButton("取消", null).setPositiveButton("保存") { _, _ ->
-                val text = field.text.toString().trim().ifEmpty { "书签" }
+            }).setNegativeButton(context.getString(R.string.common_cancel), null).setPositiveButton(context.getString(R.string.common_save)) { _, _ ->
+                val text = field.text.toString().trim().ifEmpty { context.getString(R.string.bookmark_default) }
                 save(notes + (number to text))
             }
-        if (number in notes) dialog.setNeutralButton("删除") { _, _ -> save(notes - number) }
+        if (number in notes) dialog.setNeutralButton(context.getString(R.string.common_delete)) { _, _ -> save(notes - number) }
         dialog.show()
     }
 }

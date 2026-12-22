@@ -22,7 +22,7 @@ class RecentScoresUi(
 ) {
     private fun dp(value: Int) = AppUi.dp(context, value)
     private val preview = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; id = R.id.recent_list }
-    private val toggle = action("最近打开", onRail = true) { library.collapsed = !library.collapsed; refresh() }.apply {
+    private val toggle = action(context.getString(R.string.library_shelf_recent), onRail = true) { library.collapsed = !library.collapsed; refresh() }.apply {
         id = R.id.recent_toggle; gravity = Gravity.CENTER_VERTICAL; textSize = 12f
         setPadding(dp(3), 0, dp(3), 0); setTextColor(AppUi.railMuted)
     }
@@ -31,7 +31,7 @@ class RecentScoresUi(
         val heading = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         heading.addView(toggle, LinearLayout.LayoutParams(0, dp(48), 1f))
         heading.addView(action("", onRail = true) { show() }.apply {
-            contentDescription = "管理最近打开"; tooltipText = "管理最近打开"; id = R.id.manage_recents
+            contentDescription = context.getString(R.string.recent_manage); tooltipText = context.getString(R.string.recent_manage); id = R.id.manage_recents
             AppUi.iconButton(this, "more", AppUi.railMuted); compoundDrawablePadding = 0; setPadding(dp(12), 0, dp(12), 0)
         }, LinearLayout.LayoutParams(dp(44), dp(48)))
         addView(heading, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
@@ -53,17 +53,17 @@ class RecentScoresUi(
 
     fun refresh() {
         val entries = library.entries()
-        toggle.text = "最近打开 · ${entries.size}"
-        toggle.contentDescription = if (library.collapsed) "展开最近打开" else "折叠最近打开"
+        toggle.text = context.getString(R.string.recent_title_count, entries.size)
+        toggle.contentDescription = if (library.collapsed) context.getString(R.string.recent_expand) else context.getString(R.string.recent_collapse)
         toggle.setCompoundDrawables(null, null, AppUi.icon(context, if (library.collapsed) "chevron" else "down", AppUi.railMuted, 14), null)
         toggle.compoundDrawablePadding = dp(4)
         preview.visibility = if (library.collapsed) View.GONE else View.VISIBLE
         preview.removeAllViews()
-        if (entries.isEmpty()) preview.addView(label("暂无记录").apply {
+        if (entries.isEmpty()) preview.addView(label(context.getString(R.string.recent_empty)).apply {
             setTextColor(AppUi.railMuted); setPadding(dp(4), dp(6), 0, dp(6))
         })
         entries.take(PREVIEW_COUNT).forEach { entry -> preview.addView(entryRow(entry, false)) }
-        if (entries.size > PREVIEW_COUNT) preview.addView(action("查看全部（${entries.size}）", onRail = true) { show() }.apply {
+        if (entries.size > PREVIEW_COUNT) preview.addView(action(context.getString(R.string.recent_show_all, entries.size), onRail = true) { show() }.apply {
             setTextColor(AppUi.railAccent)
         }, LinearLayout.LayoutParams(-1, dp(44)))
         refreshManager?.invoke()
@@ -76,12 +76,12 @@ class RecentScoresUi(
             background = AppUi.ripple(context, Color.TRANSPARENT, 8)
             AppUi.iconButton(this, "file", if (detail) AppUi.muted else AppUi.railMuted, 15)
             tooltipText = listOf(entry.name, entry.fileName).filter { it.isNotBlank() }.joinToString("\n")
-            contentDescription = "打开 ${entry.name} ${entry.fileName}"
+            contentDescription = context.getString(R.string.recent_open_description, entry.name, entry.fileName)
             if (detail && entry.fileName.isNotBlank()) { text = "${entry.name}\n${entry.fileName}"; maxLines = 2 }
         }
         addView(open, LinearLayout.LayoutParams(0, dp(if (detail) 64 else 48), 1f))
         addView(action("") { remove(setOf(entry.uri)) }.apply {
-            contentDescription = "移除记录 ${entry.name} ${entry.fileName}"; tooltipText = "移除记录"
+            contentDescription = context.getString(R.string.recent_remove_description, entry.name, entry.fileName); tooltipText = context.getString(R.string.recent_remove)
             background = AppUi.ripple(context, Color.TRANSPARENT, 8)
             AppUi.iconButton(this, "trash", if (detail) AppUi.muted else AppUi.railMuted, 16)
             compoundDrawablePadding = 0; setPadding(dp(12), 0, dp(12), 0)
@@ -93,26 +93,26 @@ class RecentScoresUi(
         // The catalog still owns the document permission after removing a history entry.
         onChanged()
         refresh()
-        Toast.makeText(context, "已移除 ${uris.size} 条记录，原文件保留。", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.recent_removed, uris.size), Toast.LENGTH_SHORT).show()
     }
 
     fun show() {
         manager?.dismiss()
         val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), dp(4)) }
         val search = EditText(context).apply {
-            hint = "搜索曲名或文件名"; contentDescription = "搜索最近打开"; setSingleLine(); textSize = 14f
+            hint = context.getString(R.string.recent_search_hint); contentDescription = context.getString(R.string.recent_search_description); setSingleLine(); textSize = 14f
             id = R.id.recent_search; setPadding(dp(12), 0, dp(12), 0)
             background = AppUi.surface(context, AppUi.control, 10, AppUi.line)
         }
         content.addView(search, LinearLayout.LayoutParams(-1, dp(44)))
         val actions = LinearLayout(context)
-        val select = action("批量移除") { selectToRemove(search.text.toString()) }
-        val clear = action("清空记录") {
+        val select = action(context.getString(R.string.recent_remove_batch)) { selectToRemove(search.text.toString()) }
+        val clear = action(context.getString(R.string.recent_clear)) {
             val entries = library.entries()
-            AlertDialog.Builder(context).setTitle("清空 ${entries.size} 条最近记录？")
-                .setMessage("原始 GP 文件和当前打开的乐谱均保留。")
-                .setPositiveButton("清空记录") { _, _ -> remove(entries.mapTo(HashSet()) { it.uri }) }
-                .setNegativeButton("取消", null).show()
+            AlertDialog.Builder(context).setTitle(context.getString(R.string.recent_clear_title, entries.size))
+                .setMessage(context.getString(R.string.recent_clear_message))
+                .setPositiveButton(context.getString(R.string.recent_clear)) { _, _ -> remove(entries.mapTo(HashSet()) { it.uri }) }
+                .setNegativeButton(context.getString(R.string.common_cancel), null).show()
         }
         actions.addView(select, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
         actions.addView(clear, LinearLayout.LayoutParams(0, dp(44), 1f))
@@ -131,16 +131,16 @@ class RecentScoresUi(
                 super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST))
             }
         }.apply { this.adapter = adapter; id = R.id.recent_manager_list; dividerHeight = dp(1) }
-        val empty = label("暂无记录，可在导入时多选 GP 文件。").apply { gravity = Gravity.CENTER; setPadding(0, dp(20), 0, dp(20)) }
+        val empty = label(context.getString(R.string.recent_empty_dialog)).apply { gravity = Gravity.CENTER; setPadding(0, dp(20), 0, dp(20)) }
         content.addView(empty); content.addView(list, LinearLayout.LayoutParams(-1, -2)); list.emptyView = empty
-        val dialog = AlertDialog.Builder(context).setTitle("最近打开").setView(content)
-            .setNeutralButton("导入 GP 文件") { _, _ -> onImport() }.setNegativeButton("关闭", null).create()
+        val dialog = AlertDialog.Builder(context).setTitle(context.getString(R.string.library_shelf_recent)).setView(content)
+            .setNeutralButton(context.getString(R.string.library_import_gp_file)) { _, _ -> onImport() }.setNegativeButton(context.getString(R.string.common_close), null).create()
         manager = dialog
         fun update() {
             val all = library.entries()
             visible = filter(all, search.text.toString())
-            dialog.setTitle("最近打开 · ${all.size}")
-            empty.text = if (all.isEmpty()) "暂无记录，可在导入时多选 GP 文件。" else "没有匹配的乐谱。"
+            dialog.setTitle(context.getString(R.string.recent_title_count, all.size))
+            empty.text = if (all.isEmpty()) context.getString(R.string.recent_empty_dialog) else context.getString(R.string.recent_no_match)
             select.isEnabled = visible.isNotEmpty(); clear.isEnabled = all.isNotEmpty()
             adapter.notifyDataSetChanged()
         }
@@ -165,11 +165,11 @@ class RecentScoresUi(
     private fun selectToRemove(query: String) {
         val entries = filter(library.entries(), query)
         val selected = HashSet<String>()
-        AlertDialog.Builder(context).setTitle("批量移除记录")
+        AlertDialog.Builder(context).setTitle(context.getString(R.string.recent_remove_batch_title))
             .setMultiChoiceItems(entries.map { if (it.fileName.isBlank()) it.name else "${it.name} · ${it.fileName}" }.toTypedArray(), null) { _, which, checked ->
                 if (checked) selected.add(entries[which].uri) else selected.remove(entries[which].uri)
-            }.setPositiveButton("移除所选") { _, _ -> if (selected.isNotEmpty()) remove(selected) }
-            .setNegativeButton("取消", null).show()
+            }.setPositiveButton(context.getString(R.string.recent_remove_selected)) { _, _ -> if (selected.isNotEmpty()) remove(selected) }
+            .setNegativeButton(context.getString(R.string.common_cancel), null).show()
     }
 
     fun close() { manager?.dismiss() }

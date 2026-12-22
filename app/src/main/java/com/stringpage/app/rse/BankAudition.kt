@@ -1,5 +1,7 @@
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -12,7 +14,7 @@ object BankAudition {
         val bank = Gp7Bank.open(file)
         val metadata = bank.readAudioMetadata(wave.entry)
         val raw = BankSampleDecoder.decode(file, wave.entry.offset, wave.entry.length, cancelled)
-        require(raw.sampleRate.toLong() == metadata.sampleRate) { "采样解码后的采样率与音色库不一致。" }
+        require(raw.sampleRate.toLong() == metadata.sampleRate) { appString(R.string.error_bank_rate_mismatch) }
         val audio = NativeSourceRateConverter.normalize(raw, cancelled)
         val loop = NativeStreamPolicy.forwardLoop(wave.file, metadata.sampler?.loops.orEmpty(), audio.frames, raw.sampleRate)
         val rate = 44100
@@ -29,7 +31,7 @@ object BankAudition {
             .setBufferSizeInBytes(maxOf(minimum, 8192)).setTransferMode(AudioTrack.MODE_STREAM).build()
         try {
             check(track.state == AudioTrack.STATE_INITIALIZED)
-            check(!cancelled()) { "已停止试听。" }
+            check(!cancelled()) { appString(R.string.error_audition_stopped) }
             track.play()
             val block = FloatArray(1024)
             val holdFrames = rate * 2
@@ -48,7 +50,7 @@ object BankAudition {
                 var written = 0
                 while (written < frames * 2 && !cancelled()) {
                     val count = track.write(block, written, frames * 2 - written, AudioTrack.WRITE_BLOCKING)
-                    check(count > 0) { "音频输出已中断。" }; written += count
+                    check(count > 0) { appString(R.string.error_audio_output_interrupted) }; written += count
                 }
                 rendered += frames
             }

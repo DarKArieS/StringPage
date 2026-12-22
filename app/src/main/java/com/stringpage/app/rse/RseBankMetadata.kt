@@ -1,5 +1,7 @@
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import java.util.Locale
 
 /** Metadata policy used by the real GPRSE SoundBank parser (d6b70/d8ae0),
@@ -22,7 +24,7 @@ class RseBankMetadata(val bank: RseSoundBank) {
         fun isPitched(type: String): Boolean = when (type) {
             in pitchedTypes -> true
             in unpitchedTypes -> false
-            else -> throw IllegalArgumentException("音色库使用未识别的 RSE 乐器类型：$type")
+            else -> throw IllegalArgumentException(appString(R.string.error_bank_unknown_instrument, type))
         }
         fun dynamicValue(text: String): Int = RseNoteCoordinate.dynamicFromString(text.uppercase(Locale.ROOT))
         fun enumValue(text: String, pitched: Boolean, axis: Int): Int = NativeBankMetadata.enumValue(text, pitched, axis)

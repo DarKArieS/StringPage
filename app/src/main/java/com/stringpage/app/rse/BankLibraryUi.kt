@@ -1,5 +1,6 @@
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
@@ -49,11 +50,11 @@ class BankLibraryUi(private val activity: Activity, private val beforePreview: (
             val items = library.list()
             ui {
                 if (token != generation.get()) return@ui
-                dialog = AlertDialog.Builder(activity).setTitle("原厂音色库 · 采样预览")
-                    .setItems(if (items.isEmpty()) arrayOf("尚未导入音色库") else items.map { "${it.bank.name} · ${it.bank.samples.size} 个采样" }.toTypedArray()) { _, index ->
+                dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.menu_bank_library))
+                    .setItems(if (items.isEmpty()) arrayOf(activity.getString(R.string.bank_none)) else items.map { activity.getString(R.string.bank_item, it.bank.name, it.bank.samples.size) }.toTypedArray()) { _, index ->
                         if (items.isNotEmpty()) showBank(items[index])
-                    }.setPositiveButton("导入音色库") { _, _ -> pick() }
-                    .setNegativeButton("关闭", null).create().also { it.show() }
+                    }.setPositiveButton(activity.getString(R.string.bank_import)) { _, _ -> pick() }
+                    .setNegativeButton(activity.getString(R.string.common_close), null).create().also { it.show() }
             }
         }
     }
@@ -63,7 +64,7 @@ class BankLibraryUi(private val activity: Activity, private val beforePreview: (
         activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            putExtra(Intent.EXTRA_TITLE, "选择 .gp7bank 音色库，可多选")
+            putExtra(Intent.EXTRA_TITLE, activity.getString(R.string.bank_picker_title))
         }, REQUEST_IMPORT)
     }
 
@@ -71,28 +72,28 @@ class BankLibraryUi(private val activity: Activity, private val beforePreview: (
         if (uris.isEmpty() || closed) return
         stop(); dialog?.dismiss()
         val token = generation.get()
-        val progress = TextView(activity).apply { text = "正在检查音色库…"; setPadding(40, 24, 40, 24) }
-        val pending = AlertDialog.Builder(activity).setTitle("导入音色库").setView(progress)
-            .setNegativeButton("取消") { _, _ -> stop() }.setCancelable(false).create()
+        val progress = TextView(activity).apply { text = activity.getString(R.string.bank_checking); setPadding(40, 24, 40, 24) }
+        val pending = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.bank_import)).setView(progress)
+            .setNegativeButton(activity.getString(R.string.common_cancel)) { _, _ -> stop() }.setCancelable(false).create()
         dialog = pending; pending.show()
         executor.execute {
             var added = 0; var existing = 0; var failed = 0
             for ((index, uri) in uris.withIndex()) {
                 if (token != generation.get()) break
-                ui { if (token == generation.get()) progress.text = "正在导入 ${index + 1} / ${uris.size}" }
+                ui { if (token == generation.get()) progress.text = activity.getString(R.string.bank_importing, index + 1, uris.size) }
                 try {
                     val result = activity.contentResolver.openInputStream(uri)?.use {
                         library.import(it) { token != generation.get() }
-                    } ?: throw IllegalArgumentException("无法读取所选文件。")
+                    } ?: throw IllegalArgumentException(activity.getString(R.string.bank_error_read))
                     if (result.added) added++ else existing++
                 } catch (_: Exception) { if (token == generation.get()) failed++ }
             }
             ui {
                 pending.dismiss()
                 if (token == generation.get()) {
-                    AlertDialog.Builder(activity).setTitle("导入结果")
-                        .setMessage("已添加 $added 个，已存在 $existing 个，无法读取 $failed 个。\n支持 .gp7bank 音色库；原始文件保留在原位置。")
-                        .setPositiveButton("查看音色库") { _, _ -> show() }.setNegativeButton("关闭", null).show()
+                    AlertDialog.Builder(activity).setTitle(activity.getString(R.string.bank_import_result_title))
+                        .setMessage(activity.getString(R.string.bank_import_result, added, existing, failed))
+                        .setPositiveButton(activity.getString(R.string.bank_show)) { _, _ -> show() }.setNegativeButton(activity.getString(R.string.common_close), null).show()
                 }
             }
         }
@@ -104,22 +105,22 @@ class BankLibraryUi(private val activity: Activity, private val beforePreview: (
         val padding = (20 * activity.resources.displayMetrics.density).toInt()
         val form = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(padding, padding / 2, padding, padding / 2) }
         fun label(value: String) = TextView(activity).apply { text = value; textSize = 14f; setPadding(0, 12, 0, 8); form.addView(this) }
-        label("试听原厂录音采样及延音循环。音源菜单可选择原厂采样按谱播放；完整 RSE 技法与效果仍在还原。")
-        label("采样")
+        label(activity.getString(R.string.bank_preview_help))
+        label(activity.getString(R.string.bank_sample))
         val samples = Spinner(activity)
         samples.adapter = ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item, bank.samples.map {
-            "${it.midi} · ${it.dynamic} · ${it.nodePath.joinToString(" / ")}" + if (it.string > 0) " · 弦 ${it.string}" else ""
+            "${it.midi} · ${it.dynamic} · ${it.nodePath.joinToString(" / ")}" + if (it.string > 0) " · " + activity.getString(R.string.bank_sample_string, it.string) else ""
         })
         form.addView(samples)
-        label("拾音位置")
+        label(activity.getString(R.string.bank_pickup))
         val waves = Spinner(activity); form.addView(waves)
-        val transposeLabel = label("移调：0 半音")
+        val transposeLabel = label(activity.getString(R.string.bank_transpose, 0))
         val pitch = SeekBar(activity).apply { max = 24; progress = 12 }; form.addView(pitch)
-        val state = label("每次试听约 2 秒。音量较低，可先调整设备音量。")
+        val state = label(activity.getString(R.string.bank_preview_note))
         fun updateWaves(index: Int) {
             stop()
             waves.adapter = ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item,
-                bank.samples[index].waves.map { if (it.pickup == "none" || it.pickup.isBlank()) "默认" else it.pickup })
+                bank.samples[index].waves.map { if (it.pickup == "none" || it.pickup.isBlank()) activity.getString(R.string.bank_pickup_default) else it.pickup })
         }
         samples.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { updateWaves(position) }
@@ -130,46 +131,46 @@ class BankLibraryUi(private val activity: Activity, private val beforePreview: (
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
         pitch.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar?, progress: Int, user: Boolean) { stop(); transposeLabel.text = "移调：${progress - 12} 半音" }
+            override fun onProgressChanged(bar: SeekBar?, progress: Int, user: Boolean) { stop(); transposeLabel.text = activity.getString(R.string.bank_transpose, progress - 12) }
             override fun onStartTrackingTouch(bar: SeekBar?) = Unit
             override fun onStopTrackingTouch(bar: SeekBar?) = Unit
         })
         updateWaves(0)
         val preview = AlertDialog.Builder(activity).setTitle(bank.name).setView(ScrollView(activity).apply { addView(form) })
-            .setPositiveButton("试听", null).setNegativeButton("关闭", null)
-            .setNeutralButton("移除") { _, _ ->
+            .setPositiveButton(activity.getString(R.string.sync_preview), null).setNegativeButton(activity.getString(R.string.common_close), null)
+            .setNeutralButton(activity.getString(R.string.common_remove)) { _, _ ->
                 stop()
-                AlertDialog.Builder(activity).setTitle("移除此音色库？").setMessage("只移除应用内的副本，原始文件保留。")
-                    .setPositiveButton("移除") { _, _ ->
+                AlertDialog.Builder(activity).setTitle(activity.getString(R.string.bank_remove_title)).setMessage(activity.getString(R.string.bank_remove_message))
+                    .setPositiveButton(activity.getString(R.string.common_remove)) { _, _ ->
                         executor.execute {
                             try { library.remove(item); ui { show() } }
-                            catch (_: Exception) { ui { Toast.makeText(activity, "移除失败，请重试。", Toast.LENGTH_SHORT).show() } }
+                            catch (_: Exception) { ui { Toast.makeText(activity, activity.getString(R.string.bank_remove_failed), Toast.LENGTH_SHORT).show() } }
                         }
-                    }.setNegativeButton("取消") { _, _ -> showBank(item) }.show()
+                    }.setNegativeButton(activity.getString(R.string.common_cancel)) { _, _ -> showBank(item) }.show()
             }.create()
         preview.setOnDismissListener { stop() }
         preview.show(); dialog = preview
         preview.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             stop(); beforePreview()
             if (audioManager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                state.text = "当前无法播放音频，请稍后重试。"
+                state.text = activity.getString(R.string.bank_audio_unavailable)
                 return@setOnClickListener
             }
             val token = generation.get()
             val sample = bank.samples[samples.selectedItemPosition.coerceAtLeast(0)]
             val wave = sample.waves.getOrNull(waves.selectedItemPosition.coerceAtLeast(0)) ?: return@setOnClickListener
             val semitones = pitch.progress - 12
-            state.text = "正在试听…"
-            previewStopped = { state.text = "已停止试听" }
+            state.text = activity.getString(R.string.bank_previewing)
+            previewStopped = { state.text = activity.getString(R.string.bank_preview_stopped) }
             executor.execute {
                 try {
                     val metadata = BankAudition.play(item.file, wave, semitones) { token != generation.get() }
                     ui { if (token == generation.get()) {
                         previewStopped = null
-                        state.text = "${metadata.sampleRate} Hz · ${if (metadata.channels == 2) "立体声" else "单声道"} · ${metadata.sampler?.loops?.size ?: 0} 个循环点"
+                        state.text = activity.getString(R.string.bank_sample_info, metadata.sampleRate, activity.getString(if (metadata.channels == 2) R.string.bank_stereo else R.string.bank_mono), metadata.sampler?.loops?.size ?: 0)
                     } }
                 } catch (_: Exception) {
-                    ui { if (token == generation.get()) { previewStopped = null; state.text = "无法试听该采样，请尝试其他音色。" } }
+                    ui { if (token == generation.get()) { previewStopped = null; state.text = activity.getString(R.string.bank_preview_failed) } }
                 } finally { ui { if (token == generation.get()) audioManager.abandonAudioFocusRequest(focus) } }
             }
         }

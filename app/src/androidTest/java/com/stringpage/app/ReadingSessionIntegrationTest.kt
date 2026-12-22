@@ -264,7 +264,7 @@ class ReadingSessionIntegrationTest {
                 assertTrue(entry.isShown && entry.isEnabled)
                 entry.performClick()
                 repeat(4) { button(R.id.recording_alignment_later).performClick() }
-                assertEquals("光标延后 200 ms", offsetLabel())
+                assertEquals(activity.getString(R.string.recording_offset_later, 200), offsetLabel())
             }
             await("cursor follows the adjusted score clock while the recording remains at the same position") {
                 nativePosition() == base && kotlin.math.abs((unshiftedTime - api.timePosition) * .5 - 200) < 30
@@ -289,7 +289,7 @@ class ReadingSessionIntegrationTest {
             await("recording advances with the alignment controls open") { nativePosition() > base + 100 }
             ui {
                 button(R.id.recording_alignment_earlier).performClick()
-                assertEquals("光标延后 150 ms", offsetLabel())
+                assertEquals(activity.getString(R.string.recording_offset_later, 150), offsetLabel())
                 assertEquals(PlayerState.Playing, api.playerState)
                 button(R.id.play_pause).performClick()
                 button(R.id.recording_alignment_save).performClick()
@@ -299,9 +299,9 @@ class ReadingSessionIntegrationTest {
             ui {
                 button(R.id.recording_alignment).performClick()
                 repeat(5) { button(R.id.recording_alignment_earlier).performClick() }
-                assertEquals("光标提前 100 ms", offsetLabel())
+                assertEquals(activity.getString(R.string.recording_offset_earlier, 100), offsetLabel())
                 button(R.id.recording_alignment_cancel).performClick()
-                assertEquals("光标延后 150 ms", offsetLabel())
+                assertEquals(activity.getString(R.string.recording_offset_later, 150), offsetLabel())
                 activity.switchSource(false)
             }
             ready()
@@ -317,11 +317,11 @@ class ReadingSessionIntegrationTest {
             }
             ready()
             ui {
-                assertEquals("整首偏移 0 ms", offsetLabel())
+                assertEquals(activity.getString(R.string.recording_offset_zero), offsetLabel())
                 activity.openUri(uri)
             }
             ready()
-            ui { assertEquals("光标延后 150 ms", offsetLabel()) }
+            ui { assertEquals(activity.getString(R.string.recording_offset_later, 150), offsetLabel()) }
             seek()
             ui {
                 assertEquals((base + 150).toDouble(), nativePosition().toDouble(), 24.0)
@@ -397,7 +397,7 @@ class ReadingSessionIntegrationTest {
             assertTrue(api.isLooping);assertNotNull(api.playbackRange)
             assertEquals("Screen recreation lost the practice position",9000.0,api.tickPosition,20.0)
             assertEquals(View.GONE,activity.findViewById<View>(R.id.library_panel).visibility)
-            assertEquals("退出全屏",activity.findViewById<Button>(R.id.full_screen).contentDescription.toString())
+            assertEquals(activity.getString(R.string.reader_exit_full_screen),activity.findViewById<Button>(R.id.full_screen).contentDescription.toString())
             assertEquals("The screen must reopen paused",PlayerState.Paused,api.playerState)
         }
     }

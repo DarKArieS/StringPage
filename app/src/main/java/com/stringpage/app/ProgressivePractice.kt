@@ -4,8 +4,8 @@ package com.stringpage.app
 class ProgressivePractice {
     data class Configuration(val start: Int, val target: Int, val step: Int, val repeats: Int) {
         init {
-            require(start in 25..200 && target in start..200) { "起始与目标速度应为 25–200%，且目标不低于起始。" }
-            require(step in 1..100 && repeats in 1..99) { "增幅应为 1–100%，重复次数应为 1–99。" }
+            require(start in 25..200 && target in start..200) { appString(R.string.error_trainer_speed_range) }
+            require(step in 1..100 && repeats in 1..99) { appString(R.string.error_trainer_step_range) }
         }
     }
     var configuration: Configuration? = null; private set

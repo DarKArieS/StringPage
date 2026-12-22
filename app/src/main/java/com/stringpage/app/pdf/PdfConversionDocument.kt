@@ -1,5 +1,7 @@
 package com.stringpage.app.pdf
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -12,7 +14,7 @@ import java.io.File
 internal class PdfConversionDocument(private val file: File, bytes: ByteArray, assets: AssetManager,
                                      private val fileLabel: String = file.nameWithoutExtension) {
     val pageCount = withRenderer { it.pageCount }.also {
-        pdfRequire(it in 1..200, "请选择 1 到 200 页的 PDF 文件。")
+        pdfRequire(it in 1..200, R.string.pdf_error_page_count)
     }
     private val graphics = try { VectorPdf(bytes) }
     catch (error: InterruptedException) { throw error }
@@ -28,12 +30,12 @@ internal class PdfConversionDocument(private val file: File, bytes: ByteArray, a
     private var nextBar = 1
 
     fun preview(page: Int): Bitmap {
-        pdfRequire(page in 1..pageCount, "请选择有效页码。")
+        pdfRequire(page in 1..pageCount, R.string.pdf_error_page_number)
         return render(page, 1_400)
     }
 
     fun read(page: Int): PdfTabResult {
-        pdfRequire(page in 1..pageCount, "请选择有效页码。")
+        pdfRequire(page in 1..pageCount, R.string.pdf_error_page_number)
         while (pages.size < page) {
             checkCancelled()
             val result = try {
@@ -113,8 +115,8 @@ internal class PdfConversionDocument(private val file: File, bytes: ByteArray, a
     private fun recognizeRaster(page: Int, edge: Int, hints: PdfRasterPrintLayout?, preceding: List<PdfTabNote>):
         Pair<PdfTabResult, PdfRasterTab.MeterResult> {
         val image = try { render(page, edge) }
-        catch (_: java.io.IOException) { throw PdfConversionException("无法读取第 $page 页的谱面图像。") }
-        catch (_: IllegalStateException) { throw PdfConversionException("无法渲染第 $page 页的谱面图像。") }
+        catch (_: java.io.IOException) { throw PdfConversionException(appString(R.string.pdf_error_read_page, page)) }
+        catch (_: IllegalStateException) { throw PdfConversionException(appString(R.string.pdf_error_render_page, page)) }
         return try {
             raster.recognize(AndroidRasterGlyphs.bitmapToInk(image), page, nextBar, meter, hints, preceding)
         } finally { image.recycle() }

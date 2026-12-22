@@ -46,9 +46,9 @@ internal class FactoryPlaybackSetup(
         cancel()
         val flag = AtomicBoolean(false); active = flag
         busy(true)
-        dialog = AlertDialog.Builder(activity).setTitle("读取演奏信息")
-            .setMessage("正在展开反复段、速度和音符…").setCancelable(false)
-            .setNegativeButton("取消") { _, _ -> cancel() }.show()
+        dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.factory_reading_title))
+            .setMessage(activity.getString(R.string.factory_reading_message)).setCancelable(false)
+            .setNegativeButton(activity.getString(R.string.common_cancel)) { _, _ -> cancel() }.show()
         worker.execute {
             try {
                 val performance = RseSlidePlayback.compile(score, settings) { flag.get() }
@@ -58,9 +58,9 @@ internal class FactoryPlaybackSetup(
                     dialog?.dismiss(); busy(false)
                     if (banks.isEmpty()) {
                         active = null
-                        dialog = AlertDialog.Builder(activity).setTitle("请先导入音色库")
-                            .setMessage("选择 .gp7bank 文件后，可以用其中的原厂采样播放乐谱。")
-                            .setPositiveButton("音色库") { _, _ -> openLibrary() }.setNegativeButton("关闭", null).show()
+                        dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.factory_no_banks_title))
+                            .setMessage(activity.getString(R.string.factory_no_banks_message))
+                            .setPositiveButton(activity.getString(R.string.source_bank_library)) { _, _ -> openLibrary() }.setNegativeButton(activity.getString(R.string.common_close), null).show()
                     } else configure(score, performance, banks, initialTransposition)
                 }
             } catch (error: Exception) { failed(flag, error) }
@@ -69,9 +69,9 @@ internal class FactoryPlaybackSetup(
     private fun failed(flag: AtomicBoolean, error: Exception) = ui {
         if (active !== flag || flag.get()) return@ui
         active = null; dialog?.dismiss(); busy(false)
-        dialog = AlertDialog.Builder(activity).setTitle("无法准备原厂采样播放")
+        dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.factory_prepare_failed))
             .setMessage(error.userMessage(activity, R.string.error_factory_playback))
-            .setPositiveButton("关闭", null).show()
+            .setPositiveButton(activity.getString(R.string.common_close), null).show()
     }
     private fun configure(score: Score, performance: ScorePerformance, banks: List<BankLibrary.Item>, initialTransposition: Int) {
         val solo = score.tracks.any { it.playbackInfo.isSolo }
@@ -83,24 +83,24 @@ internal class FactoryPlaybackSetup(
         }.distinct().sortedWith(compareBy<FactoryScoreRenderer.Route> { it.track }.thenBy { it.percussionMidi ?: -1 })
         if (routes.isEmpty()) {
             active = null
-            dialog = AlertDialog.Builder(activity).setTitle("没有参与播放的声部")
-                .setMessage("请在混音设置中取消静音，或选择有音符的乐谱。")
-                .setPositiveButton("关闭", null).show()
+            dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.factory_no_tracks_title))
+                .setMessage(activity.getString(R.string.factory_no_tracks_message))
+                .setPositiveButton(activity.getString(R.string.common_close), null).show()
             return
         }
         val padding = (20 * activity.resources.displayMetrics.density).toInt()
         val form = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(padding, padding/2, padding, padding/2) }
         fun label(text: String) = TextView(activity).apply { this.text = text; textSize = 14f; setPadding(0,16,0,8); form.addView(this) }
-        label("为参与播放的声部选择音色库。鼓组按击打音分别分配。完整连奏、拾音器与效果链仍在还原。")
+        label(activity.getString(R.string.factory_setup_help))
         if (ampsFor(score).any { (track, settings) -> settings.enabled && track !in muted }) {
-            label("已保存的吉他效果器设置将在播放时应用。")
+            label(activity.getString(R.string.factory_amp_note))
         }
-        val choices = arrayOf("请选择音色库") + banks.map { "${it.bank.name} · ${it.bank.id}" }
+        val choices = arrayOf(activity.getString(R.string.factory_choose_bank)) + banks.map { "${it.bank.name} · ${it.bank.id}" }
         val widgets = LinkedHashMap<FactoryScoreRenderer.Route, Spinner>()
         fun key(route: FactoryScoreRenderer.Route) = "bank.${score.tracks[route.track].playbackInfo.program.toInt()}.${route.percussionMidi ?: -1}"
         for (route in routes) {
             val track = score.tracks[route.track]
-            label(track.name.ifBlank { "声部 ${route.track + 1}" } + (route.percussionMidi?.let { " · 击打音 $it" } ?: ""))
+            label(track.name.ifBlank { activity.getString(R.string.track_number, route.track + 1) } + (route.percussionMidi?.let { " · " + activity.getString(R.string.factory_percussion_note, it) } ?: ""))
             val spinner = Spinner(activity)
             spinner.adapter = ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item, choices)
             val saved = prefs.getString(key(route), null)
@@ -109,20 +109,20 @@ internal class FactoryPlaybackSetup(
             else if (banks.size == 1) spinner.setSelection(1)
             widgets[route] = spinner; form.addView(spinner)
         }
-        val transposeLabel = label("移调：${initialTransposition.coerceIn(-12,12)} 半音（鼓组不移调）")
+        val transposeLabel = label(activity.getString(R.string.factory_transpose, initialTransposition.coerceIn(-12,12)))
         val transpose = SeekBar(activity).apply { max = 24; progress = initialTransposition.coerceIn(-12,12) + 12 }
         transpose.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar?, progress: Int, user: Boolean) { transposeLabel.text = "移调：${progress - 12} 半音（鼓组不移调）" }
+            override fun onProgressChanged(bar: SeekBar?, progress: Int, user: Boolean) { transposeLabel.text = activity.getString(R.string.factory_transpose, progress - 12) }
             override fun onStartTrackingTouch(bar: SeekBar?) = Unit
             override fun onStopTrackingTouch(bar: SeekBar?) = Unit
         }); form.addView(transpose)
-        val warning = label("准备完成后按播放。修改音色库、声部混音或音符后需要重新准备。")
-        val setup = AlertDialog.Builder(activity).setTitle("原厂采样 · 按谱播放")
-            .setView(ScrollView(activity).apply { addView(form) }).setPositiveButton("准备播放", null)
-            .setNegativeButton("取消") { _, _ -> cancel() }.create()
+        val warning = label(activity.getString(R.string.factory_prepare_note))
+        val setup = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.source_option_factory))
+            .setView(ScrollView(activity).apply { addView(form) }).setPositiveButton(activity.getString(R.string.factory_prepare), null)
+            .setNegativeButton(activity.getString(R.string.common_cancel)) { _, _ -> cancel() }.create()
         dialog = setup; setup.show()
         setup.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            if (widgets.values.any { it.selectedItemPosition == 0 }) { warning.text = "请为每一项选择音色库。"; return@setOnClickListener }
+            if (widgets.values.any { it.selectedItemPosition == 0 }) { warning.text = activity.getString(R.string.factory_choose_all); return@setOnClickListener }
             val bindings = widgets.mapValues { banks[it.value.selectedItemPosition - 1] }
             val edit = prefs.edit()
             bindings.forEach { (route, item) -> edit.putString(key(route), item.file.name) }; edit.apply()
@@ -136,16 +136,16 @@ internal class FactoryPlaybackSetup(
         cancel()
         val flag = AtomicBoolean(false); active = flag; busy(true)
         val form = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(40,24,40,24) }
-        val caption = TextView(activity).apply { text = "正在读取采样…" }; form.addView(caption)
+        val caption = TextView(activity).apply { text = activity.getString(R.string.factory_reading_samples) }; form.addView(caption)
         val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }; form.addView(progress)
-        dialog = AlertDialog.Builder(activity).setTitle("准备原厂采样播放").setView(form).setCancelable(false)
-            .setNegativeButton("取消") { _, _ -> cancel() }.show()
+        dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.factory_preparing_title)).setView(form).setCancelable(false)
+            .setNegativeButton(activity.getString(R.string.common_cancel)) { _, _ -> cancel() }.show()
         val guitars = score.tracks.withIndex().filter { GuitarTone.supports(it.value) }.map { it.index }.toSet()
         worker.execute {
             try {
                 val result = FactoryScoreRenderer.prepareStems(performance, bindings, activity.cacheDir, mutedTracks, transposition, guitars,
                     { flag.get() }) { percentage -> ui { if (active === flag && !flag.get()) {
-                        caption.text = "正在准备 $percentage%"; progress.progress = percentage
+                        caption.text = activity.getString(R.string.amp_preparing_percent, percentage); progress.progress = percentage
                     } } }
                 activity.runOnUiThread {
                     if (closed || activity.isFinishing || flag.get() || active !== flag || !isCurrent(score)) {

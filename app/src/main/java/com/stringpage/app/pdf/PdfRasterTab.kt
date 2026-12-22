@@ -1,5 +1,7 @@
 package com.stringpage.app.pdf
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -19,7 +21,13 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
     private data class PrintedMeter(val value: PdfMeter, val end: Int)
     internal data class MeterResult(val meter: PdfMeter, val needsConfirmation: Boolean, val printedStyle: Boolean = false)
     private val fretToken = Regex("""\d{1,2}|X|<\d{1,2}(?:\.\d{1,2})?>|\(\d{1,2}\)""")
-    private val unreadSymbol = "扫描图中有未识别的音符或休止符"
+    private val unreadSymbol get() = appString(R.string.pdf_issue_unread_symbol)
+
+    /** Matches [R.string.pdf_issue_uncertain_fret] for any string number, in any locale. */
+    private fun isUncertainFretIssue(issue: String): Boolean {
+        val (before, after) = appString(R.string.pdf_issue_uncertain_fret, "\u0000").split('\u0000')
+        return issue.length > before.length + after.length && issue.startsWith(before) && issue.endsWith(after)
+    }
 
     fun recognize(source: PdfRasterImage, page: Int, start: Int, inherited: MeterResult? = null,
                   printLayout: PdfRasterPrintLayout? = null, preceding: List<PdfTabNote> = emptyList()): Pair<PdfTabResult, MeterResult> {
@@ -37,9 +45,9 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
         val systems = if (layout == null) detected else reconstructed.filter {
             it.rows.size != 5 || PdfRasterLayout.hasTabGaps(straight, it)
         }
-        pdfRequire(systems.isNotEmpty(), "未找到带品位的 TAB 谱。请选择清晰、平直的四弦、五弦贝斯谱或六弦谱。")
+        pdfRequire(systems.isNotEmpty(), R.string.pdf_error_no_fretted_tab)
         val strings = systems.first().rows.size
-        pdfRequire(systems.all { it.rows.size == strings }, "扫描页含有不同弦数的谱表，请分声部转换。")
+        pdfRequire(systems.all { it.rows.size == strings }, R.string.pdf_error_mixed_strings)
         val strips = systems.mapIndexed { index, original ->
             val aligned = layout?.align(original, straight.width)
             val staff = aligned ?: original
@@ -67,13 +75,13 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
             ?.let { MeterResult(it, false, printedStyle = printedMeter != null && bpm != null) }
             ?: MeterResult(PdfMeter(4, 4), true)
         val samples = PdfPageFretSamples()
-        val track = if (strings <= 5) PdfTabTrack("扫描贝斯谱", strings, PdfTabTuning.standard(strings), emptyList())
-            else PdfTabTrack("扫描吉他谱", strings, null, emptyList())
+        val track = if (strings <= 5) PdfTabTrack(appString(R.string.pdf_track_scanned_bass), strings, PdfTabTuning.standard(strings), emptyList())
+            else PdfTabTrack(appString(R.string.pdf_track_scanned_guitar), strings, null, emptyList())
         fun result(bars: List<PdfTabBar>) =
             PdfTabResult(bpm, listOf(track.copy(bars = bars)), source.width.toDouble(), true)
         val firstPass = result(readBars(strips, page, start, inherited, meter, printedMeter, preceding, samples))
         val canReuse = samples.finishLearning() && firstPass.bars.any { bar ->
-            bar.issues.any { it.endsWith("弦品位需确认") }
+            bar.issues.any(::isUncertainFretIssue)
         }
         val recognized = if (canReuse) {
             val second = result(readBars(strips, page, start, inherited, meter, printedMeter, preceding, samples))
@@ -126,7 +134,7 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
                 bars.add(bar.copy(provisionalMeter = meter.needsConfirmation, scanned = true))
             }
         }
-        pdfRequire(bars.isNotEmpty(), "扫描页上没有可识别的小节。")
+        pdfRequire(bars.isNotEmpty(), R.string.pdf_error_no_bars)
         return bars
     }
 
@@ -270,7 +278,7 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
         val unmatched = ArrayList<RasterPatch>()
         val onsets = ArrayList<Onset>()
         if (innerRight - innerLeft < g * 1.4) {
-            return BarReading(PdfTabBar(number, page, bounds, emptyList(), listOf("小节宽度不足，无法确认扫描内容"), emptyList(), meter))
+            return BarReading(PdfTabBar(number, page, bounds, emptyList(), listOf(appString(R.string.pdf_issue_bar_too_narrow)), emptyList(), meter))
         }
         val low = (strip.staff.top - 0.58 * g).roundToInt()
         val high = (strip.staff.bottom + 0.58 * g).roundToInt() + 1
@@ -340,7 +348,7 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
             }
         }
         if (unmatched.isNotEmpty()) issues.add(unreadSymbol)
-        if (stems.any { it !in used }) issues.add("存在无法配对的符干")
+        if (stems.any { it !in used }) issues.add(appString(R.string.pdf_issue_unpaired_stem))
         val sorted = onsets.sortedBy { it.x }
         val timed = applyTupletsAndDots(strip, sorted, left, right, printedStyle, issues)
         val articulated = applyPrintedLegato(strip, sorted, timed, uncertainFrets, printedStyle)
@@ -362,19 +370,19 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
             val withHarmonic = applyScannedHarmonic(strip, resolved, current.x, next?.x ?: right.toDouble(), harmonics)
             applyScannedVibrato(withHarmonic, current.x, vibratos, review)
         }
-        for (unread in uncertainFrets) issues.add("第 ${unread.row + 1} 弦品位需确认")
-        if (!pdfBeatsFit(beats, meter)) issues.add("识别出的节奏未填满 $meter 小节")
+        for (unread in uncertainFrets) issues.add(appString(R.string.pdf_issue_uncertain_fret, unread.row + 1))
+        if (!pdfBeatsFit(beats, meter)) issues.add(appString(R.string.pdf_issue_rhythm_short, meter))
         val outgoing = if (outlined || printedStyle) unmatched.map { outgoingTie(strip, it, sorted.lastOrNull(), right) } else emptyList()
         val pending = if (outgoing.any { it == null }) emptySet() else outgoing.filterNotNull().toSet()
         val regions = buildList {
             for (unread in uncertainFrets) {
-                val label = "第 ${unread.row + 1} 弦品位需确认"
+                val label = appString(R.string.pdf_issue_uncertain_fret, unread.row + 1)
                 add(PdfReviewRegion(unread.bounds.pdfBox(), label))
             }
             for (patch in unmatched) patch.bounds()?.let { add(PdfReviewRegion(it.pdfBox(), unreadSymbol)) }
             for (stem in stems) if (stem !in used) {
                 add(PdfReviewRegion(PdfBox(stem.x - g * 0.2, stem.start.toDouble(), stem.x + g * 0.2, stem.end.toDouble()),
-                    "存在无法配对的符干"))
+                    appString(R.string.pdf_issue_unpaired_stem)))
             }
         }
         return BarReading(PdfTabBar(number, page, bounds, beats, issues.toList(), review.toList(), meter,
@@ -406,7 +414,7 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
         val notes = beat.notes.filterNot { it.dead }
         val note = notes.singleOrNull()
         if (note == null) {
-            if (notes.size > 1) review.add("和弦中的揉弦弦号需核对")
+            if (notes.size > 1) review.add(appString(R.string.pdf_review_chord_vibrato))
             return beat
         }
         return beat.copy(notes = beat.notes.map { if (it == note) it.copy(vibrato = effect) else it })
@@ -422,10 +430,10 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
                 onsets.getOrNull(index + 1)?.x ?: right.toDouble()) ?: return@mapIndexed beat
             val bend = reading.bend
             if (bend == null) {
-                issues.add("推弦归属或幅度待确认")
+                issues.add(appString(R.string.pdf_issue_bend_unresolved))
                 return@mapIndexed beat
             }
-            review.add("推弦幅度已识别，推弦时机按谱面估算")
+            review.add(appString(R.string.pdf_review_bend_timing))
             beat.copy(notes = listOf(note.copy(bend = bend)))
         }
     }
@@ -715,8 +723,8 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
                 val tied = printed.parenthesized && samePitch &&
                     (strip.outlined || hasIncomingRasterTie(strip, printed.ink.left, y, barLeft, startsSystem))
                 if (printed.parenthesized && !tied) {
-                    if (strip.outlined) issues.add("第 ${index + 1} 弦的括号音缺少明确的前音")
-                    else review.add("括号音需要核对延音或轻触奏法")
+                    if (strip.outlined) issues.add(appString(R.string.pdf_issue_parenthesis_no_origin, index + 1))
+                    else review.add(appString(R.string.pdf_review_parenthesis))
                 }
                 val slide = if (stem?.inside != null && !printed.parenthesized) {
                     outsideSlide(strip, printed.ink.right.roundToInt(), line, minSeparation = 0.13)
@@ -773,12 +781,12 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
                 harmonic = harmonic, ghost = token.startsWith('('))
             notes.add(note)
             if (token.startsWith('(')) {
-                if (outlined) issues.add("括号音需要核对是否为前一拍的延音")
-                else review.add("括号音需要核对延音或轻触奏法")
+                if (outlined) issues.add(appString(R.string.pdf_issue_parenthesis_tie))
+                else review.add(appString(R.string.pdf_review_parenthesis))
             }
         }
         if (notes.isEmpty()) {
-            issues.add("扫描图中有符干但品位无法读出")
+            issues.add(appString(R.string.pdf_issue_stem_no_fret))
             return null
         }
         val duration = when {
@@ -1249,7 +1257,7 @@ internal class PdfRasterTab(private val glyphs: PdfRasterGlyphs) {
                 .filter { it.height / g in 0.10..0.36 && it.width / g in 0.10..0.36 &&
                     abs(it.width - it.height) < g * 0.17 &&
                     strip.image[(it.midX).roundToInt(), (it.midY).roundToInt()] > 120 }
-            if (dots.size > 2) issues.add("附点数量待校对")
+            if (dots.size > 2) issues.add(appString(R.string.pdf_issue_dot_count))
             event.beat.copy(dots = dots.size.coerceAtMost(2), triplet = index in triplets)
         }
     }

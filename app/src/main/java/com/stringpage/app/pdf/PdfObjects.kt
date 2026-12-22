@@ -1,13 +1,21 @@
 package com.stringpage.app.pdf
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
+import androidx.annotation.StringRes
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.InflaterInputStream
 
 internal class PdfConversionException(message: String) : IllegalArgumentException(message)
 
-internal fun pdfRequire(condition: Boolean, message: String = "这份 PDF 的结构超出当前支持范围。") {
+internal fun pdfRequire(condition: Boolean, message: String) {
     if (!condition) throw PdfConversionException(message)
+}
+
+/** Resolves the message only on failure: many calls run once per page element. */
+internal fun pdfRequire(condition: Boolean, @StringRes message: Int = R.string.pdf_error_unsupported_structure, vararg args: Any) {
+    if (!condition) throw PdfConversionException(appString(message, *args))
 }
 
 internal fun checkCancelled() {
@@ -51,9 +59,9 @@ internal class PdfObjects(private val data: ByteArray) {
     private val info: Any?
 
     init {
-        pdfRequire(data.size <= VectorPdf.MAX_FILE_BYTES, "PDF 超过 16 MB，请先拆分文件。")
+        pdfRequire(data.size <= VectorPdf.MAX_FILE_BYTES, R.string.pdf_error_file_too_large)
         source = data.toString(Charsets.ISO_8859_1)
-        pdfRequire(source.startsWith("%PDF-"), "请选择有效的 PDF 文件。")
+        pdfRequire(source.startsWith("%PDF-"), R.string.pdf_error_invalid_file)
         val marker = source.lastIndexOf("startxref")
         pdfRequire(marker >= 0)
         var start: Int? = PdfTokens(source, marker + "startxref".length).integer()
@@ -66,18 +74,18 @@ internal class PdfObjects(private val data: ByteArray) {
             val reader = PdfTokens(source, start)
             val section = if (reader.word() == "xref") readTable(reader) else readIndexStream(start)
             val trailer = section.trailer
-            pdfRequire(trailer["Encrypt"] == null, "暂不支持加密 PDF。")
+            pdfRequire(trailer["Encrypt"] == null, R.string.pdf_error_encrypted)
             val supplement = trailer["XRefStm"]?.let { offset ->
                 val position = integer(offset)
                 pdfRequire(visited.size < MAX_SECTIONS && visited.add(position))
                 readIndexStream(position).also {
-                    pdfRequire(it.trailer["Encrypt"] == null, "暂不支持加密 PDF。")
+                    pdfRequire(it.trailer["Encrypt"] == null, R.string.pdf_error_encrypted)
                 }
             }
             if (catalog == null) {
                 val candidate = trailer["Root"] ?: supplement?.trailer?.get("Root")
                 if (candidate != null) {
-                    catalog = candidate as? Ref ?: throw PdfConversionException("PDF 目录引用无效。")
+                    catalog = candidate as? Ref ?: throw PdfConversionException(appString(R.string.pdf_error_catalog_ref))
                 }
             }
             if (information == null) information = trailer["Info"] ?: supplement?.trailer?.get("Info")
@@ -89,7 +97,7 @@ internal class PdfObjects(private val data: ByteArray) {
             section.entries.forEach { (id, address) -> addresses.putIfAbsent(id, address) }
             start = trailer["Prev"]?.let(::integer)
         }
-        root = catalog ?: throw PdfConversionException("PDF 缺少文件目录。")
+        root = catalog ?: throw PdfConversionException(appString(R.string.pdf_error_no_catalog))
         info = information
     }
 
@@ -110,7 +118,7 @@ internal class PdfObjects(private val data: ByteArray) {
         while (true) {
             val next = reader.word()
             if (next == "trailer") break
-            val start = next.toIntOrNull() ?: throw PdfConversionException("PDF 文件索引损坏。")
+            val start = next.toIntOrNull() ?: throw PdfConversionException(appString(R.string.pdf_error_xref))
             val count = reader.integer()
             checkRange(start, count, MAX_OBJECTS)
             for (id in start until start + count) {
@@ -119,12 +127,12 @@ internal class PdfObjects(private val data: ByteArray) {
                 val address = when (reader.word()) {
                     "n" -> direct(position, generation)
                     "f" -> Address.Free
-                    else -> throw PdfConversionException("PDF 文件索引损坏。")
+                    else -> throw PdfConversionException(appString(R.string.pdf_error_xref))
                 }
                 pdfRequire(entries.put(id, address) == null)
             }
         }
-        val trailer = reader.value() as? Dictionary ?: throw PdfConversionException("PDF 缺少文件目录。")
+        val trailer = reader.value() as? Dictionary ?: throw PdfConversionException(appString(R.string.pdf_error_no_catalog))
         return Section(trailer, entries)
     }
 
@@ -133,8 +141,8 @@ internal class PdfObjects(private val data: ByteArray) {
         val reader = PdfTokens(source, start)
         pdfRequire(reader.integer() in 1 until MAX_OBJECTS && reader.integer() == 0 && reader.word() == "obj")
         val entry = readEntry(reader)
-        val trailer = entry.value as? Dictionary ?: throw PdfConversionException("PDF 索引流无效。")
-        pdfRequire((trailer["Type"] as? Name)?.value == "XRef", "PDF 索引流无效。")
+        val trailer = entry.value as? Dictionary ?: throw PdfConversionException(appString(R.string.pdf_error_xref_stream))
+        pdfRequire((trailer["Type"] as? Name)?.value == "XRef", R.string.pdf_error_xref_stream)
         val size = integer(trailer["Size"])
         pdfRequire(size in 1..MAX_OBJECTS)
         val widths = integers(trailer["W"])
@@ -172,7 +180,7 @@ internal class PdfObjects(private val data: ByteArray) {
                 pdfRequire(entries.put(id, address) == null)
             }
         }
-        pdfRequire(at == bytes.size, "PDF 索引流长度无效。")
+        pdfRequire(at == bytes.size, R.string.pdf_error_xref_length)
         return Section(trailer, entries)
     }
 
@@ -209,32 +217,32 @@ internal class PdfObjects(private val data: ByteArray) {
             is Address.Compressed -> {
                 pdfRequire(ref.generation == 0)
                 if (address.stream !in loadedStreams) {
-                    pdfRequire(loadingStreams.add(address.stream), "PDF 对象流包含循环引用。")
+                    pdfRequire(loadingStreams.add(address.stream), R.string.pdf_error_object_cycle)
                     try {
                         readObjectStream(address.stream)
                     } finally {
                         loadingStreams.remove(address.stream)
                     }
                 }
-                objects[ref] ?: throw PdfConversionException("PDF 的压缩对象索引无效。")
+                objects[ref] ?: throw PdfConversionException(appString(R.string.pdf_error_compressed_index))
             }
-            else -> throw PdfConversionException("PDF 缺少被引用的内容。")
+            else -> throw PdfConversionException(appString(R.string.pdf_error_missing_object))
         }
     }
 
     private fun readObjectStream(id: Int) {
         checkCancelled()
         pdfRequire(loadingStreams.size <= 24)
-        val address = addresses[id] as? Address.Direct ?: throw PdfConversionException("PDF 对象流的引用无效。")
+        val address = addresses[id] as? Address.Direct ?: throw PdfConversionException(appString(R.string.pdf_error_object_stream_ref))
         pdfRequire(address.generation == 0)
         val entry = entry(Ref(id, 0))
-        val dictionary = entry.value as? Dictionary ?: throw PdfConversionException("PDF 对象流无效。")
+        val dictionary = entry.value as? Dictionary ?: throw PdfConversionException(appString(R.string.pdf_error_object_stream))
         pdfRequire((dictionary["Type"] as? Name)?.value == "ObjStm")
         val count = integer(dictionary["N"])
         val first = integer(dictionary["First"])
         val decoded = decode(entry, dictionary)
         pdfRequire(count in 1 until MAX_OBJECTS && first in 1 until decoded.size)
-        pdfRequire(decoded.size <= MAX_OBJECT_STREAM_BYTES - objectStreamBytes, "PDF 对象流超过安全处理上限。")
+        pdfRequire(decoded.size <= MAX_OBJECT_STREAM_BYTES - objectStreamBytes, R.string.pdf_error_object_stream_limit)
         objectStreamBytes += decoded.size
         val text = decoded.toString(Charsets.ISO_8859_1)
         val header = PdfTokens(text.substring(0, first))
@@ -259,7 +267,7 @@ internal class PdfObjects(private val data: ByteArray) {
 
     fun stream(ref: Ref): ByteArray {
         val entry = entry(ref)
-        val dictionary = entry.value as? Dictionary ?: throw PdfConversionException("PDF 数据流无效。")
+        val dictionary = entry.value as? Dictionary ?: throw PdfConversionException(appString(R.string.pdf_error_stream))
         return decode(entry, dictionary)
     }
 
@@ -274,7 +282,7 @@ internal class PdfObjects(private val data: ByteArray) {
         val parameters = parameter("DecodeParms")
         val compression = (if (filter is List<*>) filter.singleOrNull() else filter) as? Name
         if (filter == null || filter == PdfNull) return data.copyOfRange(start, start + length)
-        pdfRequire(compression?.value == "FlateDecode", "PDF 使用了暂不支持的数据压缩方式。")
+        pdfRequire(compression?.value == "FlateDecode", R.string.pdf_error_compression)
         val options = if (parameters is List<*>) {
             pdfRequire(parameters.size == 1)
             parameters.single()
@@ -287,7 +295,7 @@ internal class PdfObjects(private val data: ByteArray) {
                 checkCancelled()
                 val count = input.read(buffer)
                 if (count < 0) break
-                pdfRequire(out.size() + count <= MAX_STREAM_BYTES, "PDF 页面数据超过安全处理上限。")
+                pdfRequire(out.size() + count <= MAX_STREAM_BYTES, R.string.pdf_error_page_data_limit)
                 out.write(buffer, 0, count)
             }
         }
@@ -306,7 +314,7 @@ internal class PdfObjects(private val data: ByteArray) {
         val rowSize = (columns.toLong() * colors * bits + 7) / 8
         pdfRequire(rowSize in 1L..MAX_STREAM_BYTES.toLong())
         val row = rowSize.toInt()
-        pdfRequire(predictor in 10..15 && bytes.size % (row + 1) == 0, "PDF 使用了暂不支持的压缩预测格式。")
+        pdfRequire(predictor in 10..15 && bytes.size % (row + 1) == 0, R.string.pdf_error_predictor)
         val rows = bytes.size / (row + 1)
         val result = ByteArray(rows * row)
         for (y in 0 until rows) {
@@ -344,14 +352,14 @@ internal class PdfObjects(private val data: ByteArray) {
     }
 
     private fun integer(value: Any?): Int {
-        val number = value as? Double ?: throw PdfConversionException("PDF 整数无效。")
+        val number = value as? Double ?: throw PdfConversionException(appString(R.string.pdf_error_integer))
         val integer = number.toInt()
-        pdfRequire(number == integer.toDouble() && integer >= 0, "PDF 整数无效。")
+        pdfRequire(number == integer.toDouble() && integer >= 0, R.string.pdf_error_integer)
         return integer
     }
 
     private fun integers(value: Any?): List<Int> {
-        val values = value as? List<*> ?: throw PdfConversionException("PDF 列表无效。")
+        val values = value as? List<*> ?: throw PdfConversionException(appString(R.string.pdf_error_list))
         return values.map(::integer)
     }
 }
@@ -391,9 +399,9 @@ internal class PdfTokens(private val text: String, start: Int = 0) {
         return text.substring(first, position)
     }
 
-    fun word(): String = wordOrNull() ?: throw PdfConversionException("PDF 数据提前结束。")
+    fun word(): String = wordOrNull() ?: throw PdfConversionException(appString(R.string.pdf_error_eof))
 
-    fun integer(): Int = word().toIntOrNull() ?: throw PdfConversionException("PDF 整数无效。")
+    fun integer(): Int = word().toIntOrNull() ?: throw PdfConversionException(appString(R.string.pdf_error_integer))
 
     private fun charsUntil(end: Char, maxLength: Int): String {
         val start = position
@@ -418,7 +426,7 @@ internal class PdfTokens(private val text: String, start: Int = 0) {
                 else -> out.append(c)
             }
         }
-        throw PdfConversionException("PDF 文字数据无效。")
+        throw PdfConversionException(appString(R.string.pdf_error_text))
     }
 
     fun value(depth: Int = 0, references: Boolean = true): Any =

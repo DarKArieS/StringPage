@@ -1,5 +1,7 @@
 package com.stringpage.app.rse
 
+import com.stringpage.app.R
+import com.stringpage.app.appString
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
@@ -23,30 +25,30 @@ class BankLibrary(private val directory: File) {
             temporary.outputStream().use { output ->
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
-                    check(!cancelled() && !Thread.currentThread().isInterrupted) { "已取消导入。" }
+                    check(!cancelled() && !Thread.currentThread().isInterrupted) { appString(R.string.error_import_cancelled) }
                     val count = input.read(buffer)
                     if (count < 0) break
                     if (count == 0) continue
                     bytes += count
-                    require(bytes <= 128L * 1024 * 1024) { "单个音色库不能超过 128 MB。" }
+                    require(bytes <= 128L * 1024 * 1024) { appString(R.string.error_bank_too_large) }
                     digest.update(buffer, 0, count); output.write(buffer, 0, count)
                 }
             }
             val bank = Gp7Bank.open(temporary).readMetadata()
-            require(bank.samples.isNotEmpty()) { "该音色库没有可用采样。" }
+            require(bank.samples.isNotEmpty()) { appString(R.string.error_bank_no_samples) }
             val hash = digest.digest().joinToString("") { "%02x".format(it) }
             val destination = File(directory, "$hash.gp7bank")
             if (destination.isFile) return ImportResult(Item(destination, bank), false)
             val used = directory.listFiles().orEmpty().filter { it.extension == "gp7bank" }.sumOf { it.length() }
-            require(used + bytes <= 2L * 1024 * 1024 * 1024) { "音色库总容量已达到 2 GB，请先移除部分音色库。" }
-            check(!cancelled()) { "已取消导入。" }
-            check(temporary.renameTo(destination)) { "无法保存音色库。" }
+            require(used + bytes <= 2L * 1024 * 1024 * 1024) { appString(R.string.error_bank_quota) }
+            check(!cancelled()) { appString(R.string.error_import_cancelled) }
+            check(temporary.renameTo(destination)) { appString(R.string.error_bank_save) }
             return ImportResult(Item(destination, bank), true)
         } finally { temporary.delete() }
     }
 
     fun remove(item: Item) {
         require(item.file.parentFile?.canonicalFile == directory.canonicalFile && item.file.extension == "gp7bank")
-        check(!item.file.exists() || item.file.delete()) { "无法移除音色库。" }
+        check(!item.file.exists() || item.file.delete()) { appString(R.string.error_bank_remove) }
     }
 }
