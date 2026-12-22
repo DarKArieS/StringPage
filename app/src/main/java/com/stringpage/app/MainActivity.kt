@@ -1863,7 +1863,7 @@ open class MainActivity : AppCompatActivity() {
                 com.stringpage.app.rse.GpRseProperties.bind(parsed, properties)
                 ScoreLyrics.restore(parsed, properties)
             } catch (error: Exception) {
-                com.stringpage.app.rse.GpRseProperties.bindFailure(parsed, error.message ?: "无法读取原谱的音源设置。")
+                com.stringpage.app.rse.GpRseProperties.bindFailure(parsed, error.userMessage(this, R.string.error_rse_properties))
             }
             label to parsed
         }
@@ -2678,7 +2678,7 @@ open class MainActivity : AppCompatActivity() {
                 else if (active.failure == null) saveBeforeLeaving(action)
                 else {
                     val dialog = AlertDialog.Builder(this).setTitle("工程保存失败")
-                        .setMessage(active.failure?.message ?: "请检查本机可用空间，或导出 GP 副本。")
+                        .setMessage(active.failure?.userMessage(this, R.string.error_project_save) ?: getString(R.string.error_project_save))
                         .setPositiveButton("重试") { _, _ -> saveBeforeLeaving(action) }
                         .setNegativeButton("取消", null)
                     if (modified) dialog.setNeutralButton("导出 GP") { _, _ -> requestExport(ExportKind.GUITAR_PRO) }
@@ -3092,10 +3092,10 @@ open class MainActivity : AppCompatActivity() {
                 try {
                     val input = fields.map { it.text.toString().toIntOrNull() ?: throw IllegalArgumentException("请输入整数。") }
                     val settings = ProgressivePractice.Configuration(input[0], input[1], input[2], input[3])
-                    if (!startTrainer(settings)) throw IllegalArgumentException("请等待合成音源准备完成，并选择小节循环。")
+                    if (!startTrainer(settings)) throw LocalizedException(R.string.error_trainer_not_ready)
                     setReaderStatus("逐轮加速 ${settings.start}% → ${settings.target}% · 每个速度 ${settings.repeats} 轮")
                     dialog.dismiss()
-                } catch (error: IllegalArgumentException) { Toast.makeText(this, error.message, Toast.LENGTH_LONG).show() }
+                } catch (error: IllegalArgumentException) { Toast.makeText(this, error.userMessage(this, R.string.error_trainer_not_ready), Toast.LENGTH_LONG).show() }
             }
         }
         dialog.show()
@@ -3196,7 +3196,7 @@ open class MainActivity : AppCompatActivity() {
     private fun showError(heading: String, error: Throwable) {
         android.util.Log.e("StringPage", heading, error)
         AlertDialog.Builder(this).setTitle(heading)
-            .setMessage(error.message?.take(180) ?: "文件格式或音频编码暂不支持。")
+            .setMessage(error.userMessage(this, R.string.error_unsupported_format).take(180))
             .setPositiveButton("知道了", null).show()
     }
 

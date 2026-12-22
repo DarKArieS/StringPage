@@ -115,7 +115,7 @@ internal class GuitarAmpSetup(
             result(imported?.getOrNull())
             imported?.exceptionOrNull()?.let { failure ->
                 AlertDialog.Builder(activity).setTitle("无法导入箱体 IR")
-                    .setMessage(failure.message ?: "请检查 WAV 文件。")
+                    .setMessage(failure.userMessage(activity, R.string.error_check_wav))
                     .setPositiveButton("关闭", null).show()
             }
         }
@@ -204,7 +204,7 @@ internal class GuitarAmpSetup(
                     if (!closed && active === flag && !flag.get() && isCurrent(score)) {
                         cancel()
                         dialog = AlertDialog.Builder(activity).setTitle("音箱混音准备失败")
-                            .setMessage(failure.message ?: "请重新准备播放。").setPositiveButton("关闭", null).show()
+                            .setMessage(failure.userMessage(activity, R.string.error_prepare_again)).setPositiveButton("关闭", null).show()
                     }
                 }
             }

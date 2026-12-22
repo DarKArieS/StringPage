@@ -53,7 +53,7 @@ internal class RecordingSyncDialog(
     private val message = TextView(activity).apply { text = "正在读取录音波形…" }
     private val preview = EmbeddedAudio { error ->
         pausePreview()
-        message.text = error.message ?: "试听失败，请重选录音。"
+        message.text = error.userMessage(activity, R.string.error_preview_failed)
     }
     private val play: Button = button("试听") { togglePreview() }
     private val inspect = button("同步点") { showPoints() }
@@ -153,7 +153,7 @@ internal class RecordingSyncDialog(
                 }
             }
         } catch (error: Exception) {
-            message.text = error.message ?: "无法打开录音。"
+            message.text = error.userMessage(activity, R.string.error_open_recording)
         }
         return dialog
     }
@@ -266,7 +266,7 @@ internal class RecordingSyncDialog(
         setOnClickListener { run() }
     }
     private fun protect(run: () -> Unit) {
-        try { run() } catch (error: IllegalArgumentException) { toast(error.message ?: "请检查同步点。") }
+        try { run() } catch (error: IllegalArgumentException) { toast(error.userMessage(activity, R.string.error_check_sync_points)) }
     }
     private fun toast(value: String) { Toast.makeText(activity, value, Toast.LENGTH_SHORT).show() }
     private fun dp(value: Int) = AppUi.dp(activity, value)

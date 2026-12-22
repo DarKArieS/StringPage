@@ -14,6 +14,8 @@ import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import com.stringpage.app.GuitarAmpSettings
+import com.stringpage.app.R
+import com.stringpage.app.userMessage
 import com.stringpage.app.GuitarTone
 import java.io.File
 import java.util.concurrent.Executors
@@ -68,7 +70,7 @@ internal class FactoryPlaybackSetup(
         if (active !== flag || flag.get()) return@ui
         active = null; dialog?.dismiss(); busy(false)
         dialog = AlertDialog.Builder(activity).setTitle("无法准备原厂采样播放")
-            .setMessage(error.message ?: "请检查乐谱和音色库后重试。")
+            .setMessage(error.userMessage(activity, R.string.error_factory_playback))
             .setPositiveButton("关闭", null).show()
     }
     private fun configure(score: Score, performance: ScorePerformance, banks: List<BankLibrary.Item>, initialTransposition: Int) {

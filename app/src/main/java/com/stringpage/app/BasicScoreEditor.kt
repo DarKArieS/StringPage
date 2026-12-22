@@ -707,7 +707,7 @@ internal class BasicScoreEditor(
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 try { updateMetadata(title.text.toString(), artist.text.toString()); dialog.dismiss() }
-                catch (error: IllegalArgumentException) { notice(error.message ?: "无法修改。") }
+                catch (error: IllegalArgumentException) { notice(error.userMessage(context, R.string.error_edit_failed)) }
             }
         }
         dialog.show()
@@ -750,7 +750,7 @@ internal class BasicScoreEditor(
                 description.text = "当前第 $stringNumber 弦，${note.fret.toInt()} 品。同一延音链会一并修改；节奏保持原样。修改只影响谱面和合成播放，内嵌录音保持原样。"
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled = true
             } catch (error: IllegalArgumentException) {
-                description.text = error.message
+                description.text = error.userMessage(context, R.string.error_edit_failed)
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled = false
             }
         }
@@ -787,7 +787,7 @@ internal class BasicScoreEditor(
                 val value = fret.text.toString().toIntOrNull()
                 if (value == null) { notice("请输入有效品位。"); return@setOnClickListener }
                 try { updateFret(address(), value); dialog.dismiss() }
-                catch (error: IllegalArgumentException) { notice(error.message ?: "无法修改。") }
+                catch (error: IllegalArgumentException) { notice(error.userMessage(context, R.string.error_edit_failed)) }
             }
         }
         dialog.show()

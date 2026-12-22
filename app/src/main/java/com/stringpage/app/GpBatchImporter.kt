@@ -44,7 +44,7 @@ class GpBatchImporter(private val context: Context, private val library: RecentL
                     is alphaTab.AlphaTabError -> "乐谱数据不完整或格式暂不支持。"
                     is java.io.FileNotFoundException -> "文件不存在或已被移动。"
                     is SecurityException -> "无法读取文件，请重新选择并授予读取权限。"
-                    is IllegalArgumentException -> error.message?.take(100) ?: "文件格式或大小不符合要求。"
+                    is IllegalArgumentException -> error.userMessage(context, R.string.error_invalid_gp_file).take(100)
                     else -> "读取失败，请检查文件是否完整且仍可访问。"
                 }
                 failures.add(Failure(label, reason))

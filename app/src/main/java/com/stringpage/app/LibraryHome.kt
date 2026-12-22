@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
+import androidx.annotation.StringRes
 import androidx.core.widget.doAfterTextChanged
 import java.text.Collator
 import java.text.SimpleDateFormat
@@ -30,9 +31,10 @@ internal class LibraryHome(
     private val more: (View) -> Unit,
     private val back: () -> Unit
 ) : LinearLayout(context) {
-    private enum class Shelf(val title: String, val icon: String) {
-        ALL("全部乐谱", "library"), RECENT("最近打开", "clock"), STARS("我的收藏", "star"),
-        PROJECTS("本机工程", "edit"), PLAYLIST("歌单", "track")
+    private enum class Shelf(@StringRes val title: Int, val icon: String) {
+        ALL(R.string.library_shelf_all, "library"), RECENT(R.string.library_shelf_recent, "clock"),
+        STARS(R.string.library_shelf_stars, "star"), PROJECTS(R.string.library_shelf_projects, "edit"),
+        PLAYLIST(R.string.library_shelf_playlist, "track")
     }
     private data class Item(val title: String, val detail: String, val score: RecentLibrary.Entry? = null,
                             val project: ScoreProjects.Revision? = null)
@@ -59,7 +61,7 @@ internal class LibraryHome(
     private val rows = Rows()
     private val nav = LinearLayout(context)
     private val body = column()
-    private val returnButton = action("返回谱面", "back") { back() }
+    private val returnButton = action(str(R.string.library_back_to_score), "back") { back() }
     private val list = ListView(context).apply {
         id = R.id.library_rows
         divider = null
@@ -75,8 +77,8 @@ internal class LibraryHome(
     }
     private val search = EditText(context).apply {
         id = R.id.library_search
-        hint = "搜索曲名、艺术家或文件名"
-        contentDescription = "搜索曲库"
+        hint = str(R.string.library_search_hint)
+        contentDescription = str(R.string.library_search_description)
         textSize = 14f
         setSingleLine()
         setTextColor(AppUi.ink)
@@ -99,6 +101,7 @@ internal class LibraryHome(
     }
 
     private fun dp(value: Int) = AppUi.dp(context, value)
+    private fun str(@StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
     private fun row() = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     private fun column() = LinearLayout(context).apply { orientation = VERTICAL }
     private fun label(value: String, size: Float = 14f, color: Int = AppUi.ink) = TextView(context).apply {
@@ -157,17 +160,17 @@ internal class LibraryHome(
         }
         val logo = ImageView(context).apply { setImageResource(R.mipmap.ic_launcher) }
         bar.addView(logo, LayoutParams(dp(38), dp(38)))
-        bar.addView(label("弦页", 21f).apply { typeface = AppUi.medium }, LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
+        bar.addView(label(str(R.string.library_brand), 21f).apply { typeface = AppUi.medium }, LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
         returnButton.visibility = if (hasReader) VISIBLE else GONE
         val tiny = widthDp < 460
-        returnButton.text = if (tiny) "" else "返回谱面"
+        returnButton.text = if (tiny) "" else str(R.string.library_back_to_score)
         returnButton.compoundDrawablePadding = if (tiny) 0 else dp(6)
         bar.addView(returnButton, LayoutParams(-2, dp(48)))
-        bar.addView(action("新建乐谱", "add", iconOnly = tiny) { create() }, LayoutParams(-2, dp(48)))
-        bar.addView(action(if (tiny) "导入" else "导入 GP", "import", true) { pick() }.apply {
-            contentDescription = "导入 GP 文件"
+        bar.addView(action(str(R.string.library_new_score), "add", iconOnly = tiny) { create() }, LayoutParams(-2, dp(48)))
+        bar.addView(action(str(if (tiny) R.string.library_import_short else R.string.library_import_gp), "import", true) { pick() }.apply {
+            contentDescription = str(R.string.library_import_gp_file)
         }, LayoutParams(-2, dp(46)))
-        bar.addView(action("更多", "more", iconOnly = true, block = more), LayoutParams(dp(48), dp(48)))
+        bar.addView(action(str(R.string.common_more), "more", iconOnly = true, block = more), LayoutParams(dp(48), dp(48)))
         val content = column()
         content.addView(bar, LayoutParams(-1, -2))
         content.addView(View(context).apply { setBackgroundColor(AppUi.line) }, LayoutParams(-1, dp(1)))
@@ -191,9 +194,9 @@ internal class LibraryHome(
         middle.addView(body, LayoutParams(0, -1, 1f))
         val tools = row().apply { setPadding(dp(margin), dp(if (wide) 20 else 0), dp(margin), dp(if (wide) 16 else 6)) }
         tools.addView(search, LayoutParams(0, dp(46), 1f))
-        tools.addView(action("排序", "sort", iconOnly = true) {
-            AlertDialog.Builder(context).setTitle("乐谱排序")
-                .setSingleChoiceItems(arrayOf("最近使用", "按名称"), if (alphabetical) 1 else 0) { dialog, which ->
+        tools.addView(action(str(R.string.library_sort), "sort", iconOnly = true) {
+            AlertDialog.Builder(context).setTitle(R.string.library_sort_title)
+                .setSingleChoiceItems(arrayOf(str(R.string.library_sort_recent), str(R.string.library_sort_name)), if (alphabetical) 1 else 0) { dialog, which ->
                     alphabetical = which == 1
                     filter(true)
                     dialog.dismiss()
@@ -234,7 +237,7 @@ internal class LibraryHome(
         hideInput()
         shelf = section
         playlist = name
-        search.hint = if (section == Shelf.PROJECTS) "搜索工程" else "搜索曲名、艺术家或文件名"
+        search.hint = str(if (section == Shelf.PROJECTS) R.string.library_search_projects_hint else R.string.library_search_hint)
         search.text.clear()
         showNav()
         filter(true)
@@ -244,7 +247,7 @@ internal class LibraryHome(
         nav.removeAllViews()
         fun tab(section: Shelf, name: String? = null) {
             val active = shelf == section && name == playlist
-            val title = name ?: section.title
+            val title = name ?: str(section.title)
             val color = if (active) AppUi.accent else AppUi.ink
             val button = action(title, section.icon) { select(section, name) }.apply {
                 setTextColor(color)
@@ -266,7 +269,7 @@ internal class LibraryHome(
         Shelf.entries.filter { it != Shelf.PLAYLIST }.forEach { tab(it) }
         if (wide) nav.addView(View(context).apply { setBackgroundColor(AppUi.line) },
             LayoutParams(-1, dp(1)).apply { topMargin = dp(18); bottomMargin = dp(10) })
-        nav.addView(action("新建歌单", "add") { editList() }.apply { gravity = Gravity.CENTER_VERTICAL },
+        nav.addView(action(str(R.string.library_new_playlist), "add") { editList() }.apply { gravity = Gravity.CENTER_VERTICAL },
             LayoutParams(if (wide) -1 else -2, dp(48)))
         lists.forEach { tab(Shelf.PLAYLIST, it.name) }
     }
@@ -274,7 +277,7 @@ internal class LibraryHome(
     private fun filter(reset: Boolean) {
         val selected = lists.find { it.name == playlist }
         val data = when (shelf) {
-            Shelf.PROJECTS -> projects.map { Item(it.title, "版本 ${it.number}   ·   ${date.format(Date(it.savedAt))}", project = it) }
+            Shelf.PROJECTS -> projects.map { Item(it.title, str(R.string.library_project_detail, it.number, date.format(Date(it.savedAt))), project = it) }
             else -> when (shelf) {
                 Shelf.RECENT -> history
                 Shelf.STARS -> files.filter { it.uri in stars }
@@ -283,11 +286,11 @@ internal class LibraryHome(
             }.map { entry ->
                 val info = buildList {
                     if (entry.artist.isNotEmpty()) add(entry.artist)
-                    if (entry.bars > 0) add("${entry.bars} 小节")
-                    if (entry.tracks > 0) add("${entry.tracks} 声部")
+                    if (entry.bars > 0) add(resources.getQuantityString(R.plurals.library_bar_count, entry.bars, entry.bars))
+                    if (entry.tracks > 0) add(resources.getQuantityString(R.plurals.library_track_count, entry.tracks, entry.tracks))
                     if (entry.bpm > 0) add("${entry.bpm} BPM")
                 }
-                Item(entry.name, if (info.isEmpty()) entry.fileName.ifBlank { "本地乐谱" } else info.joinToString("  ·  "), entry)
+                Item(entry.name, if (info.isEmpty()) entry.fileName.ifBlank { str(R.string.library_local_score) } else info.joinToString("  ·  "), entry)
             }
         }
         val matched = if (query.isEmpty()) data else data.filter {
@@ -305,44 +308,46 @@ internal class LibraryHome(
             val project = projects.find { it.id == lastProject } ?: projects.firstOrNull().takeIf { score == null }
             val banner = LibraryBanner(context)
             when {
-                project != null -> banner.bind("继续编辑", project.title, "本机工程  ·  版本 ${project.number}", wide) { openProject(project) }
-                score != null -> banner.bind("继续练习", score.name,
+                project != null -> banner.bind(str(R.string.library_continue_editing), project.title,
+                    str(R.string.library_project_banner_detail, project.number), wide) { openProject(project) }
+                score != null -> banner.bind(str(R.string.library_continue_practice), score.name,
                     resumeHint.ifBlank { score.artist.ifBlank { score.fileName } }, wide) { openScore(score) }
-                files.isEmpty() -> banner.bind("导入 GP 文件", "打开本地乐谱", "GP3、GP4、GP5、GPX、GP、GTP", wide, pick)
+                files.isEmpty() -> banner.bind(str(R.string.library_import_gp_file), str(R.string.library_open_local_score),
+                    str(R.string.library_supported_formats), wide, pick)
             }
             if (banner.hasOnClickListeners()) addView(banner, LayoutParams(-1, -2))
         }
         val heading = row()
-        val title = playlist ?: shelf.title
+        val title = playlist ?: str(shelf.title)
         heading.addView(label("$title  ·  ${items.size}", if (wide) 19f else 16f).apply {
             typeface = AppUi.medium
         }, LayoutParams(0, -2, 1f))
         val extra = when (shelf) {
-            Shelf.RECENT -> action("管理记录", "clock") { manageHistory() }
-            Shelf.PROJECTS -> action("版本管理", "edit") { manageProjects(null) }
-            Shelf.PLAYLIST -> action("管理歌单", "more") { listOptions() }
+            Shelf.RECENT -> action(str(R.string.library_manage_history), "clock") { manageHistory() }
+            Shelf.PROJECTS -> action(str(R.string.library_manage_versions), "edit") { manageProjects(null) }
+            Shelf.PLAYLIST -> action(str(R.string.library_manage_playlist), "more") { listOptions() }
             else -> null
         }
         if (extra != null) heading.addView(extra, LayoutParams(-2, dp(48)))
         addView(heading, LayoutParams(-1, dp(if (wide && !compact) 62 else 48)))
         if (items.isEmpty()) {
-            val message = when {
-                query.isNotBlank() -> "没有找到匹配的乐谱"
-                shelf == Shelf.STARS -> "点按乐谱右侧的星标即可收藏"
-                shelf == Shelf.PLAYLIST -> "在乐谱右侧点按「更多」，即可加入歌单"
-                shelf == Shelf.PROJECTS -> "新建或编辑的乐谱会自动保存到这里"
-                shelf == Shelf.RECENT -> "还没有打开记录"
-                else -> "可一次选择多个 GP 文件"
-            }
+            val message = str(when {
+                query.isNotBlank() -> R.string.library_empty_search
+                shelf == Shelf.STARS -> R.string.library_empty_stars
+                shelf == Shelf.PLAYLIST -> R.string.library_empty_playlist
+                shelf == Shelf.PROJECTS -> R.string.library_empty_projects
+                shelf == Shelf.RECENT -> R.string.library_empty_recent
+                else -> R.string.library_empty_all
+            })
             val box = column().apply {
                 background = AppUi.surface(context, AppUi.panel, 16)
                 gravity = Gravity.CENTER
                 setPadding(dp(14), dp(24), dp(14), dp(24))
                 addView(label(message, 14f, AppUi.muted).apply { setSingleLine(false); gravity = Gravity.CENTER })
                 val button = when {
-                    query.isNotBlank() -> action("清除搜索", "close") { search.text.clear() }
-                    shelf == Shelf.ALL || shelf == Shelf.PROJECTS -> action("新建乐谱", "add") { create() }
-                    else -> action("浏览全部乐谱", "library") { select(Shelf.ALL) }
+                    query.isNotBlank() -> action(str(R.string.library_clear_search), "close") { search.text.clear() }
+                    shelf == Shelf.ALL || shelf == Shelf.PROJECTS -> action(str(R.string.library_new_score), "add") { create() }
+                    else -> action(str(R.string.library_browse_all), "library") { select(Shelf.ALL) }
                 }
                 addView(button, LayoutParams(-2, dp(48)).apply { topMargin = dp(8) })
             }
@@ -371,8 +376,8 @@ internal class LibraryHome(
         val icon = ImageView(context).apply { setPadding(dp(10), dp(11), dp(10), dp(11)) }
         val title = label("", 16f).apply { typeface = AppUi.medium }
         val summary = label("", 12.5f, AppUi.muted)
-        val star = action("收藏", "star", iconOnly = true) {}
-        val options = action("更多", "more", iconOnly = true) {}
+        val star = action(str(R.string.library_star), "star", iconOnly = true) {}
+        val options = action(str(R.string.common_more), "more", iconOnly = true) {}
 
         init {
             val line = row().apply {
@@ -402,7 +407,7 @@ internal class LibraryHome(
                 val starred = score.uri in stars
                 val glyph = if (starred) "starred" else "star"
                 star.setCompoundDrawables(AppUi.icon(context, glyph, if (starred) AppUi.accent else AppUi.muted, 20), null, null, null)
-                star.contentDescription = (if (starred) "取消收藏 " else "收藏 ") + item.title
+                star.contentDescription = str(if (starred) R.string.library_unstar_item else R.string.library_star_item, item.title)
                 star.tooltipText = star.contentDescription
                 star.setOnClickListener {
                     store.toggleFavorite(score.uri)
@@ -410,7 +415,7 @@ internal class LibraryHome(
                     filter(false)
                 }
             }
-            options.contentDescription = "更多 " + item.title
+            options.contentDescription = str(R.string.common_more_for, item.title)
             options.setOnClickListener {
                 if (score == null) manageProjects(item.project?.id) else scoreOptions(score)
             }
@@ -418,15 +423,15 @@ internal class LibraryHome(
     }
 
     private fun scoreOptions(score: RecentLibrary.Entry) {
-        val choices = mutableListOf("加入或移出歌单", "从曲库移除")
-        if (shelf == Shelf.RECENT) choices.add("从最近打开移除")
+        val choices = mutableListOf(str(R.string.library_add_to_playlist), str(R.string.library_remove_from_library))
+        if (shelf == Shelf.RECENT) choices.add(str(R.string.library_remove_from_recent))
         AlertDialog.Builder(context).setTitle(score.name)
             .setItems(choices.toTypedArray()) { _, index ->
                 when (index) {
                     0 -> chooseLists(score)
-                    1 -> AlertDialog.Builder(context).setTitle("从曲库移除《${score.name}》？")
-                        .setMessage("收藏、歌单中的记录和练习位置会一起移除。原 GP 文件和本机工程会保留。")
-                        .setNegativeButton("取消", null).setPositiveButton("移除") { _, _ ->
+                    1 -> AlertDialog.Builder(context).setTitle(str(R.string.library_remove_confirm_title, score.name))
+                        .setMessage(R.string.library_remove_confirm_message)
+                        .setNegativeButton(R.string.common_cancel, null).setPositiveButton(R.string.common_remove) { _, _ ->
                             store.remove(setOf(score.uri), fromCatalog = true)
                             removeScore(score.uri)
                             reload()
@@ -440,22 +445,22 @@ internal class LibraryHome(
         if (lists.isEmpty()) { editList(include = score.uri); return }
         val names = lists.map { it.name }.toTypedArray()
         val selected = BooleanArray(lists.size) { score.uri in lists[it].members }
-        AlertDialog.Builder(context).setTitle("选择歌单")
+        AlertDialog.Builder(context).setTitle(R.string.library_choose_playlists)
             .setMultiChoiceItems(names, selected) { _, index, checked -> selected[index] = checked }
-            .setPositiveButton("保存") { _, _ ->
+            .setPositiveButton(R.string.common_save) { _, _ ->
                 store.setMembership(score.uri, names.filterIndexed { i, _ -> selected[i] }.toSet())
                 reload()
-            }.setNegativeButton("取消", null)
-            .setNeutralButton("新建歌单") { _, _ -> editList(include = score.uri) }.show()
+            }.setNegativeButton(R.string.common_cancel, null)
+            .setNeutralButton(R.string.library_new_playlist) { _, _ -> editList(include = score.uri) }.show()
     }
 
     private fun listOptions() {
         val name = playlist ?: return
-        AlertDialog.Builder(context).setTitle(name).setItems(arrayOf("重命名", "删除歌单")) { _, index ->
+        AlertDialog.Builder(context).setTitle(name).setItems(arrayOf(str(R.string.common_rename), str(R.string.library_delete_playlist))) { _, index ->
             if (index == 0) editList(name)
-            else AlertDialog.Builder(context).setTitle("删除歌单「$name」？")
-                .setMessage("歌单里的乐谱会保留在曲库中。").setNegativeButton("取消", null)
-                .setPositiveButton("删除") { _, _ ->
+            else AlertDialog.Builder(context).setTitle(str(R.string.library_delete_playlist_title, name))
+                .setMessage(R.string.library_delete_playlist_message).setNegativeButton(R.string.common_cancel, null)
+                .setPositiveButton(R.string.common_delete) { _, _ ->
                     store.deletePlaylist(name)
                     reload()
                     select(Shelf.ALL)
@@ -465,22 +470,22 @@ internal class LibraryHome(
 
     private fun editList(previous: String? = null, include: String? = null) {
         val field = EditText(context).apply {
-            hint = "歌单名称"
+            hint = str(R.string.library_playlist_name_hint)
             filters = arrayOf(InputFilter.LengthFilter(48))
             setSingleLine()
             setText(previous.orEmpty())
             selectAll()
         }
-        val dialog = AlertDialog.Builder(context).setTitle(if (previous == null) "新建歌单" else "重命名")
+        val dialog = AlertDialog.Builder(context).setTitle(if (previous == null) R.string.library_new_playlist else R.string.common_rename)
             .setView(column().apply { setPadding(dp(20), dp(8), dp(20), 0); addView(field) })
-            .setPositiveButton("保存", null).setNegativeButton("取消", null).show()
+            .setPositiveButton(R.string.common_save, null).setNegativeButton(R.string.common_cancel, null).show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val name = field.text.toString().trim()
             if (store.savePlaylist(name, previous, include)) {
                 reload()
                 select(Shelf.PLAYLIST, name)
                 dialog.dismiss()
-            } else field.error = if (name.isBlank()) "请输入名称" else "歌单名称已存在"
+            } else field.error = str(if (name.isBlank()) R.string.common_enter_name else R.string.library_playlist_name_taken)
         }
     }
 }

@@ -789,7 +789,7 @@ internal class ScoreEntryPanel(
     private fun edit(change: () -> Boolean): Boolean {
         if (!ready) { message("乐谱正在更新，请稍候。"); return false }
         return try { change(); keyboard.clearDigits(); refresh(); true }
-        catch (error: IllegalArgumentException) { message(error.message ?: "无法修改这个音符。"); false }
+        catch (error: IllegalArgumentException) { message(error.userMessage(activity, R.string.error_edit_note)); false }
     }
 
     private fun enable(button: Button, enabled: Boolean) { button.isEnabled = enabled; button.alpha = if (enabled) 1f else 0.42f }
