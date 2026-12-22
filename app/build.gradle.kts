@@ -207,6 +207,9 @@ android {
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
     }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
+    // Lists the translated languages for the per-app language setting (Android 13+);
+    // the default resources' language is declared in res/resources.properties.
+    androidResources { generateLocaleConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

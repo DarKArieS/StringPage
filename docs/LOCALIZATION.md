@@ -3,6 +3,19 @@
 User-facing text lives in `app/src/main/res/values/strings.xml`. The default (source)
 language is Simplified Chinese; translations go in `values-<locale>/strings.xml`.
 
+| Language | Folder | How it is made |
+|---|---|---|
+| Simplified Chinese (source) | `values/` | written by hand |
+| Taiwan Traditional Chinese | `values-zh-rTW/` | generated: `py -3 tools/make-zh-tw.py` |
+
+After changing `values/strings.xml` (or `app_name.xml`), rerun `tools/make-zh-tw.py` (needs
+`pip install opencc-python-reimplemented`). It converts with OpenCC `s2twp` plus the guitar and
+app terms listed in the script (品位→格位, 工程→專案, 轨道→音軌, 应用→套用, …). Change a Taiwan
+wording by adding a rule there; the generated files are overwritten on every run.
+
+`androidResources.generateLocaleConfig` lists the languages for Android 13+'s per-app
+language setting; `res/resources.properties` declares the default folder's language (zh-CN).
+
 ## Rules
 
 - **No user-facing literals in Kotlin.** Use `getString(R.string.…)` / `setTitle(R.string.…)`.
@@ -47,4 +60,5 @@ language is Simplified Chinese; translations go in `values-<locale>/strings.xml`
 | All Kotlin UI, model, PDF and RSE text | done |
 | `strings.xml` (Simplified Chinese source) | done, ~1,300 entries |
 | Older androidTests that match literal Chinese text | todo |
-| First translation (`values-zh-rTW`, `values-en`, …) | todo |
+| Taiwan Traditional Chinese (`values-zh-rTW`) | done (generated) |
+| English | todo |
