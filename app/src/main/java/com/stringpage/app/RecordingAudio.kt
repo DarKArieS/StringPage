@@ -9,11 +9,14 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Validates the selected stream before it enters the score or its undo history. */
 internal object RecordingAudio {
     const val MAX_BYTES = 32 * 1024 * 1024
     const val MAX_ALIGNMENT_MS = 2000
+    const val PLAYBACK_PREFIX = "embedded-recording-"
+    private val swept = AtomicBoolean()
 
     data class Clip(val bytes: Uint8Array, val durationMs: Long)
 
@@ -67,7 +70,11 @@ internal object RecordingAudio {
     }
 
     fun materialize(bytes: Uint8Array, cache: File): File {
-        val file = File.createTempFile("embedded-recording-", ".audio", cache)
+        // A killed process never deletes its playback files. None of this process's files exist yet.
+        if (swept.compareAndSet(false, true)) {
+            cache.listFiles { file -> file.name.startsWith(PLAYBACK_PREFIX) }?.forEach(File::delete)
+        }
+        val file = File.createTempFile(PLAYBACK_PREFIX, ".audio", cache)
         try {
             file.outputStream().use { it.write(bytes.buffer.asByteArray(), bytes.byteOffset.toInt(), bytes.length.toInt()) }
             return file

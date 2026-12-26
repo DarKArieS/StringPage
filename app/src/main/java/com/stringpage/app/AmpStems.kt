@@ -5,10 +5,15 @@ import java.io.Closeable
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.exp
 
-internal data class PcmStem(val file: File, val frames: Long) {
+/**
+ * Stereo PCM frames in a file: the float scratch files written here, or with [pcm16] the
+ * little-endian 16-bit samples that start [dataOffset] bytes into a WAV file.
+ */
+internal data class PcmStem(val file: File, val frames: Long, val pcm16: Boolean = false, val dataOffset: Long = 0) {
     class Writer(val file: File) : Closeable {
         private val stream = BufferedOutputStream(file.outputStream(), 64 * 1024)
         private val bytes = ByteBuffer.allocate(4096 * FRAME_BYTES)
@@ -32,18 +37,25 @@ internal data class PcmStem(val file: File, val frames: Long) {
     }
 
     class Reader(private val stem: PcmStem, capacity: Int) : Closeable {
+        private val frameBytes = if (stem.pcm16) FRAME_BYTES / 2 else FRAME_BYTES
         private val file = RandomAccessFile(stem.file, "r")
-        private val bytes = ByteBuffer.allocate(capacity * FRAME_BYTES)
+        private val bytes = ByteBuffer.allocate(capacity * frameBytes)
+            .apply { if (stem.pcm16) order(ByteOrder.LITTLE_ENDIAN) }
         private val samplesView = bytes.asFloatBuffer()
+        private val shortView = bytes.asShortBuffer()
 
         fun read(frame: Long, target: FloatArray, count: Int) {
             val available = minOf(count.toLong(), (stem.frames - frame).coerceAtLeast(0)).toInt()
             if (available > 0) {
-                val offset = frame * FRAME_BYTES
+                val offset = stem.dataOffset + frame * frameBytes
                 if (file.filePointer != offset) file.seek(offset)
-                file.readFully(bytes.array(), 0, available * FRAME_BYTES)
-                samplesView.clear()
-                samplesView.get(target, 0, available * 2)
+                file.readFully(bytes.array(), 0, available * frameBytes)
+                if (stem.pcm16) {
+                    for (i in 0 until available * 2) target[i] = shortView.get(i) / 32768f
+                } else {
+                    samplesView.clear()
+                    samplesView.get(target, 0, available * 2)
+                }
             }
             target.fill(0f, available * 2, count * 2)
         }
@@ -58,7 +70,11 @@ internal data class PcmStem(val file: File, val frames: Long) {
 internal class AmpStems(
     val parts: List<Part>, val sampleRate: Int, val syncOffsetMs: Double,
     val firstCueMs: Double = 0.0, val headroom: Double = 0.86,
-    val beats: SourceBeatMap = SourceBeatMap(sampleRate)
+    val beats: SourceBeatMap = SourceBeatMap(sampleRate),
+    /** A finished recording plays as it is. Rendered stems are soft-limited where they sum high. */
+    val saturate: Boolean = true,
+    /** Whether closing deletes the PCM files. A recording belongs to whoever loaded it. */
+    private val ownsFiles: Boolean = true
 ) : Closeable {
     data class Part(val track: Int?, val original: PcmStem, val dry: PcmStem = original)
 
@@ -66,6 +82,7 @@ internal class AmpStems(
     val guitarTracks = parts.mapNotNull { it.track }.toSet()
 
     override fun close() {
+        if (!ownsFiles) return
         parts.flatMap { listOf(it.original.file, it.dry.file) }.distinct().forEach { it.delete() }
     }
 }
@@ -170,7 +187,7 @@ internal class LiveAmpMixer(private val stems: AmpStems, private val block: Int)
     fun read(target: FloatArray, count: Int, settings: Map<Int, GuitarAmpSettings>, speed: Double = 1.0) {
         target.fill(0f, toIndex = count * 2)
         for (track in tracks) track.add(target, count, track.index?.let(settings::get)?.takeIf(GuitarAmpSettings::enabled), speed)
-        for (i in 0 until count * 2) {
+        if (stems.saturate) for (i in 0 until count * 2) {
             val sample = target[i] * stems.headroom
             check(sample.isFinite()) { appString(R.string.error_amp_invalid_audio) }
             val magnitude = abs(sample)

@@ -382,7 +382,7 @@
     <string name="error_too_many_bends">樂譜的彎音資訊過多。</string>
     <string name="error_rse_sample_missing">找不到對應的 RSE 取樣。</string>
     <string name="error_rse_settings_unreadable">無法讀取原譜的原廠音源設定，請重新儲存 GP 檔案後再試。</string>
-    <string name="error_embedded_decode">內嵌音訊無法解碼（%1$s/%2$s），可切換到合成音源。</string>
+    <string name="error_embedded_decode">內嵌音訊無法解碼，可切換到合成音源。</string>
     <string name="error_amp_invalid_audio">音箱混音產生了無效音訊。</string>
     <string name="error_preparation_cancelled">已取消準備。</string>
     <string name="error_too_many_slide_notes">滑音生成的演奏音符過多。</string>

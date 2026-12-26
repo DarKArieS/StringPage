@@ -46,7 +46,6 @@ class PlaybackControls(
     private val liveGuitarTracks: () -> Set<Int> = { emptySet() },
     private val openAmp: (Int) -> Unit = {},
     private val trackSlot: (Int) -> Int = { it },
-    private val onMetronomeChange: () -> Unit = {},
     private val onMetronomeUiChange: () -> Unit = {}
 ) {
     data class TrackMix(val volume: Double, val muted: Boolean, val solo: Boolean)
@@ -353,9 +352,8 @@ class PlaybackControls(
 
     private fun updateMetronomeVolume() {
         metronome.volume = if (metronomeEnabled) metronomeVolume else 0.0
-        if (isSynthesizer()) {
-            if (score != null && apiProvider().score === score) apiProvider().metronomeVolume = metronome.volume
-        } else onMetronomeChange()
+        // The recording and stem paths read the volume while they mix.
+        if (isSynthesizer() && score != null && apiProvider().score === score) apiProvider().metronomeVolume = metronome.volume
         onMetronomeUiChange()
     }
     fun setCountInEnabled(enabled: Boolean): Boolean {

@@ -273,7 +273,7 @@ open class MainActivity : AppCompatActivity() {
         { if (mixChanged) { editor.commitExternalChange(getString(R.string.edit_label_track_mix)); mixChanged = false; saveDraft() } },
         { getString(R.string.mix_embedded_note) },
         { documentKey }, this::reloadTonePlayback, { liveAmp?.guitarTracks.orEmpty() }, this::chooseAmpSettings,
-        { editor.trackSlot(it) }, { if (audioMode && !preparedMode) embedded.refreshMetronome() }, ::refreshMetronomeChrome) }
+        { editor.trackSlot(it) }, ::refreshMetronomeChrome) }
     private val editor by lazy { BasicScoreEditor(this, { score }, this::applyEditedScore, { sheet.settings }) }
     private val prefs by lazy { getSharedPreferences("library", MODE_PRIVATE) }
     private val readerPanels by lazy { getSharedPreferences("reader-panels", MODE_PRIVATE) }
@@ -1990,7 +1990,7 @@ open class MainActivity : AppCompatActivity() {
                     restoreAmpSource = resume?.source == "amp"
                     embedded.release(); embeddedReady = false; midiReady = false; preparedScoreTime = null
                     liveAmp?.close(); liveAmp = null
-                    embeddedFile?.delete(); embeddedFile = audioFile
+                    embeddedFile?.let(RecordingPcm::delete); embeddedFile = audioFile
                     loadRecordingOffset(alignmentKey)
                     currentSpeed = resume?.speed ?: 1.0
                     layoutAnchor = null
@@ -2276,7 +2276,9 @@ open class MainActivity : AppCompatActivity() {
         midiReady = false; pendingReaderSession = null; restoreRequestedTick = null; restoreTick = null
         pausePlayback(); embedded.release(); embeddedReady = false
         liveAmp?.close()
-        val audio = StemAudio(stems, settings, synthBus = factory == null) { error ->
+        // Amp stems are GeneralUser GS renders and take the synthesizer trim, like the live synthesizer.
+        val trim: (() -> Float)? = if (factory == null) ({ MixLevels.synthGain }) else null
+        val audio = StemAudio(stems, settings, busGain = trim) { error ->
             pausePlayback()
             switchSource(false)
             showError(getString(R.string.error_title_amp_playback), error)
@@ -2426,7 +2428,7 @@ open class MainActivity : AppCompatActivity() {
             closeRecordingAlignment()
             embedded.release()
             embeddedReady = false
-            embeddedFile?.delete()
+            embeddedFile?.let(RecordingPcm::delete)
             embeddedFile = null
             loadRecordingOffset(null)
             hasAudio = raw != null
@@ -2918,7 +2920,7 @@ open class MainActivity : AppCompatActivity() {
         trainer.stop()
         embedded.release(); embeddedReady = false; midiReady = false; preparedScoreTime = null
         liveAmp?.close(); liveAmp = null
-        embeddedFile?.delete(); embeddedFile = null
+        embeddedFile?.let(RecordingPcm::delete); embeddedFile = null
         hasAudio = false; audioMode = false; factoryMode = false
         score = null; project = null; documentKey = null; modified = false
         pendingReaderSession = null
@@ -3449,7 +3451,7 @@ open class MainActivity : AppCompatActivity() {
         if (midiInputDelegate.isInitialized()) midiInput.close()
         batchCancellation?.set(true); batchDialog?.dismiss(); recentUi.close()
         generation++; io.shutdown(); loudnessRequest++; loudnessWorker.shutdown(); unregisterReceiver(unplugged)
-        embedded.release(); embeddedFile?.delete()
+        embedded.release(); embeddedFile?.let(RecordingPcm::delete)
         liveAmp?.close()
         practice.destroy()
         super.onDestroy()

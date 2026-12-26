@@ -8,7 +8,6 @@ import alphaTab.midi.MasterBarTickLookup
 import alphaTab.midi.MidiFile
 import alphaTab.model.MasterBar
 import org.junit.Assert.*
-import kotlin.math.abs
 import org.junit.Test
 
 class MediaMetronomeTest {
@@ -35,53 +34,35 @@ class MediaMetronomeTest {
         assertEquals(1750.0, map.scoreAt(3400.0), 0.001)
     }
 
-    @Test fun recordingClicksLandOnTheirPresentationFrameAndDropTheOldSeekInterval() {
-        val map = RecordingMetronomeMap(doubleArrayOf(0.0, 2000.0), doubleArrayOf(250.0, 4250.0))
-        val clock = metronome().clock(map)!!
-        val scheduler = RecordingClickScheduler(8000)
-        val block = FloatArray(80)
-        fun cue(epoch: Long, anchorMs: Double = 0.0, rate: Double = 1.0, start: Double? = null, gain: Double = 0.8) =
-            RecordingClickCue(clock, epoch, anchorMs, 0L, rate, rate, 0.0, Double.POSITIVE_INFINITY, start) { gain }
-        fun at(ms: Double) = (ms * 1_000_000).toLong()
-        fun onset() = block.indexOfFirst { it != 0f }
-
-        // The downbeat at 250 ms is 40 frames into a block presented from 245 ms.
-        scheduler.render(block, 80, at(235.0), cue(1))
-        assertEquals(-1, onset())
-        scheduler.render(block, 80, at(245.0), cue(1))
-        assertEquals(41, onset())
-        assertEquals(0.72f, block.maxOf { abs(it) }, 0.01f)
-        // The next block continues the click's tail without retriggering it.
-        scheduler.render(block, 80, at(255.0), cue(1))
-        assertTrue(block[0] != 0f)
-        // A refreshed timestamp a few milliseconds off keeps the windows contiguous: the tail only decays.
-        scheduler.render(block, 80, at(265.0), cue(1, anchorMs = 3.0))
-        assertTrue(block.maxOf { abs(it) } < 0.2f)
-
-        // A seek starts a new interval. The offbeat at 1250 ms is played at its frame with its accent.
-        scheduler.render(block, 80, at(1245.0), cue(2))
-        assertEquals(41, onset())
-        assertEquals(0.47f, block.maxOf { abs(it) }, 0.01f)
-        for (ms in 1255..1295 step 10) scheduler.render(block, 80, at(ms.toDouble()), cue(2))
-        assertTrue(block.all { it == 0f })
-        // A jump in the clock never plays the beats it skipped.
-        scheduler.render(block, 80, at(3000.0), cue(2))
-        assertEquals(-1, onset())
-
-        // Starting playback exactly on a beat still plays it, even if the first frame is already late.
-        scheduler.render(block, 80, at(255.0), cue(3, start = 250.0))
-        assertEquals(1, onset())
-
-        // At half speed the recording reaches 250 ms after 500 ms of output.
-        scheduler.render(block, 80, at(485.0), cue(4, rate = 0.5))
-        scheduler.render(block, 80, at(495.0), cue(4, rate = 0.5))
-        assertEquals(41, onset())
-
-        // Muting clears the tail, and a boost above 100 % still stays within full scale.
-        scheduler.render(block, 80, at(505.0), cue(4, rate = 0.5, gain = 0.0))
-        assertTrue(block.all { it == 0f })
-        scheduler.render(block, 80, at(245.0), cue(5, gain = 2.0))
-        assertTrue(block.maxOf { abs(it) } in 0.9f..1f)
+    @Test fun recordingClicksShareTheMusicFramesAcrossTheOffsetTheLoopEndAndASeek() {
+        val clock = metronome().clock(RecordingMetronomeMap(doubleArrayOf(0.0, 2000.0), doubleArrayOf(250.0, 4250.0)))!!
+        var offset = 100.0
+        var end = Double.POSITIVE_INFINITY
+        val mix = StemMetronome(clock, { 1.0 }, sampleRate = 8000, offsetMs = { offset }, endMs = { end })
+        // The first frame with a click, or -1. The click itself starts on a zero crossing.
+        fun onset(frame: Long): Int {
+            val block = FloatArray(160)
+            mix.mix(block, frame, 80, 1.0)
+            return (0 until 80).firstOrNull { block[it * 2] != 0f } ?: -1
+        }
+        // The downbeat at 250 ms of the score's media clock sits at 350 ms of the recording.
+        assertEquals(-1, onset(2720))
+        mix.reset()
+        assertEquals(41, onset(2760))
+        // A seek drops the old tail and plays the next beat on its own frame.
+        mix.reset()
+        assertEquals(41, onset(10_760))
+        mix.reset()
+        offset = 0.0
+        assertEquals(41, onset(1960))
+        // No click starts after the loop end, but one before it keeps its tail.
+        mix.reset()
+        end = 250.0
+        assertEquals(-1, onset(1960))
+        end = Double.POSITIVE_INFINITY
+        assertEquals(41, onset(1960))
+        end = 260.0
+        assertEquals(0, onset(2040))
     }
 
     @Test fun stemsMixClicksAtTheExpectedFrameAndMuteWithoutAStaleTail() {

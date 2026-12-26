@@ -6,6 +6,7 @@ import alphaTab.synth.IExternalMediaHandler
 import alphaTab.synth.IExternalMediaSynthOutput
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.media.PlaybackParams
 import android.os.Handler
@@ -19,13 +20,15 @@ import kotlin.math.ceil
 import kotlin.math.roundToLong
 
 /**
- * Streams the mix, with the Android playback head as the score's clock.
- * [synthBus] marks stems rendered from GeneralUser GS (the amp source). They take the
- * same bus gain and limiter as the live synthesizer, so the "MIDI synthesis" trim covers them.
+ * Streams the mix, with the Android playback head as the score's clock. Practice clicks are
+ * mixed into the same frames, so they cannot drift from the music.
+ * [busGain] adds a gain stage with a limiter ahead of the click: the synthesizer trim for amp
+ * stems, the loudness alignment for an embedded recording.
+ * [audibleClock] reports what is leaving the device now instead of what it has accepted.
  */
 internal class StemAudio(
-    private val stems: AmpStems, initial: Map<Int, GuitarAmpSettings>, private val synthBus: Boolean = false,
-    private val failed: (Exception) -> Unit
+    private val stems: AmpStems, initial: Map<Int, GuitarAmpSettings>, private val busGain: (() -> Float)? = null,
+    private val audibleClock: Boolean = false, private val failed: (Exception) -> Unit
 ) : IExternalMediaHandler, Closeable {
     private val ui = Handler(Looper.getMainLooper())
     private val thread = HandlerThread("StringPage guitar audio", Process.THREAD_PRIORITY_AUDIO).apply { start() }
@@ -34,7 +37,8 @@ internal class StemAudio(
     private val samples = FloatArray(BLOCK * 2)
     private var mixer: LiveAmpMixer? = null
     private var metronome: StemMetronome? = null
-    private val limiter = if (synthBus) BusLimiter(stems.sampleRate) else null
+    private val limiter = busGain?.let { BusLimiter(stems.sampleRate) }
+    private val timestamp = AudioTimestamp()
     private var track: AudioTrack? = null
     private var sourceStart = 0L
     private var written = 0L
@@ -72,6 +76,9 @@ internal class StemAudio(
     val firstCueMs get() = stems.firstCueMs
     val guitarTracks get() = stems.guitarTracks
     val syncOffsetMs get() = stems.syncOffsetMs
+    /** Receives positions instead of [output], for an owner that is the player's handler itself. */
+    var positionListener: ((Double) -> Unit)? = null
+    var seekListener: (() -> Unit)? = null
     override val backingTrackDuration get() = ms(stems.frames)
 
     var output: IExternalMediaSynthOutput? = null
@@ -98,8 +105,10 @@ internal class StemAudio(
 
     fun setAmps(newSettings: Map<Int, GuitarAmpSettings>) { settings = newSettings.toMap() }
 
-    fun setMetronome(clock: AlphaTabMetronomeBridge.Clock?, volume: () -> Double) = command {
-        metronome = clock?.let { StemMetronome(it, volume, sampleRate) }
+    /** [offsetMs] is the media position of the clock's zero; no click starts after [endMs] on that clock. */
+    fun setMetronome(clock: AlphaTabMetronomeBridge.Clock?, volume: () -> Double,
+                     offsetMs: () -> Double = { 0.0 }, endMs: () -> Double = { Double.POSITIVE_INFINITY }) = command {
+        metronome = clock?.let { StemMetronome(it, volume, sampleRate, offsetMs, endMs) }
     }
 
     fun open(ready: () -> Unit) {
@@ -188,8 +197,14 @@ internal class StemAudio(
             limiter?.reset()
             mixer?.seek(frame, settings)
             if (workerPlaying) startDevice(device)
-            ui.post { if (!closed && epoch == seekEpoch) output?.updatePosition(ms(frame)) }
+            ui.post {
+                if (closed || epoch != seekEpoch) return@post
+                publish(ms(frame))
+                seekListener?.invoke()
+            }
         }
+        // Reporting stops at the physical end. A seek while playing starts it again.
+        if (playing) scheduleTick(0)
     }
 
     override fun play() {
@@ -217,12 +232,17 @@ internal class StemAudio(
         command {
             workerPlaying = false
             worker.removeCallbacks(pump)
-            track?.let { device -> device.pause(); updateClock(device) }
+            // A paused device has no timestamp, so the audible position is the one already read.
+            track?.let { device -> device.pause(); if (!audibleClock) updateClock(device) }
         }
     }
 
     private fun updateClock(device: AudioTrack): Boolean {
-        val head = device.playbackHeadPosition.toLong() and 0xffffffffL
+        var head = device.playbackHeadPosition.toLong() and 0xffffffffL
+        if (audibleClock && device.playState == AudioTrack.PLAYSTATE_PLAYING && device.getTimestamp(timestamp)) {
+            val since = (System.nanoTime() - timestamp.nanoTime) / 1e9 * sampleRate * renderSpeed
+            head = (timestamp.framePosition + since.toLong()).coerceIn(0, head)
+        }
         played = maxOf(played, head.coerceAtMost(written))
         val unwrapped = sourceStart + played
         val loop = queuedLoop
@@ -259,7 +279,7 @@ internal class StemAudio(
                     }
                     mixer?.read(samples, count, controls, renderSpeed)
                     if (loop != null) fadeLoopEdges(frame, count, loop)
-                    limiter?.process(samples, 0, count, MixLevels.synthGain)
+                    busGain?.let { limiter?.process(samples, 0, count, it()) }
                     metronome?.mix(samples, frame, count, renderSpeed)
                     nextSourceFrame = frame + count
                     if (loop == null && nextSourceFrame == end) endingTail = mixer?.tailFrames(end, renderSpeed) ?: 0
@@ -270,7 +290,7 @@ internal class StemAudio(
                     if (frame < tailEnd) {
                         val tailCount = minOf(BLOCK.toLong(), tailEnd - frame).toInt()
                         mixer?.read(samples, tailCount, settings, renderSpeed)
-                        limiter?.process(samples, 0, tailCount, MixLevels.synthGain)
+                        busGain?.let { limiter?.process(samples, 0, tailCount, it()) }
                         val fadeFrames = (sampleRate * renderSpeed * 0.02).toInt().coerceAtLeast(1)
                         for (offset in 0 until tailCount) {
                             val gain = ((tailEnd - frame - offset - 1).toDouble() / fadeFrames).coerceAtMost(1.0).toFloat()
@@ -327,25 +347,34 @@ internal class StemAudio(
             val current = clock.get()
             if (current.epoch == epoch) {
                 val loop = desiredLoop
-                if (loop == null) output?.updatePosition(ms(current.frame))
+                if (loop == null) publish(ms(current.frame))
                 else {
                     reportingLoopPosition = true
                     try {
                         if (current.wraps > reportedWrap) {
                             reportedWrap = current.wraps
-                            output?.updatePosition(ms(loop.end) + 0.1)
+                            publish(ms(loop.end) + 0.1)
                         }
                         if (current.epoch == epoch) {
                             // The media-to-tick conversion can round up near the boundary.
                             // Send the exact end event only once the playback head actually wraps.
                             val margin = minOf((loop.end - loop.start) / 2, sampleRate / 500L).coerceAtLeast(1)
-                            output?.updatePosition(ms(minOf(current.frame, loop.end - margin)))
+                            publish(ms(minOf(current.frame, loop.end - margin)))
                         }
                     } finally { reportingLoopPosition = false }
                 }
             }
-            if (playing && !closed && (clock.get().epoch != current.epoch || current.frame < stems.frames)) ui.postDelayed(this, 25)
+            if (playing && !closed && (clock.get().epoch != current.epoch || current.frame < stems.frames)) scheduleTick(25)
         }
+    }
+
+    private fun scheduleTick(delayMs: Long) {
+        ui.removeCallbacks(tick)
+        ui.postDelayed(tick, delayMs)
+    }
+
+    private fun publish(time: Double) {
+        positionListener?.invoke(time) ?: output?.updatePosition(time)
     }
 
     private fun command(action: () -> Unit) {

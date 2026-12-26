@@ -13,7 +13,6 @@ import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.graphics.Rect
 import android.net.Uri
-import android.media.MediaPlayer
 import android.os.SystemClock
 import android.view.View
 import android.widget.Button
@@ -27,6 +26,7 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.roundToInt
 
 class ReadingSessionIntegrationTest {
     private val instrument=InstrumentationRegistry.getInstrumentation()
@@ -58,10 +58,9 @@ class ReadingSessionIntegrationTest {
         }
         ready()
     }
-    private fun nativePosition(): Int {
+    private fun recordingPosition(): Int {
         val handler=(api.player!!.output as IExternalMediaSynthOutput).handler as EmbeddedAudio
-        val media=EmbeddedAudio::class.java.getDeclaredField("media").apply { isAccessible=true }.get(handler) as MediaPlayer
-        return media.currentPosition
+        return handler.currentPositionMs?.roundToInt() ?: -1
     }
     @Before fun launch() {
         activity=instrument.startActivitySync(Intent(instrument.targetContext,MainActivity::class.java)
@@ -246,8 +245,8 @@ class ReadingSessionIntegrationTest {
             ui { api.tickPosition = tick }
             var previous = -1
             var stable = 0
-            await("native recording seek settles") {
-                val position = nativePosition()
+            await("recording seek settles") {
+                val position = recordingPosition()
                 stable = if (position > 0 && position == previous && kotlin.math.abs(api.tickPosition - tick) < 20) stable + 1 else 0
                 previous = position
                 stable >= 3
@@ -257,7 +256,7 @@ class ReadingSessionIntegrationTest {
             other.writeBytes(file.readBytes())
             ui { activity.changeSpeed(.5); assertTrue(activity.applyLoopRange(4, 6)) }
             seek()
-            val base = ui { nativePosition() }
+            val base = ui { recordingPosition() }
             val unshiftedTime = ui { api.timePosition }
             ui {
                 val entry = button(R.id.recording_alignment)
@@ -267,7 +266,7 @@ class ReadingSessionIntegrationTest {
                 assertEquals(activity.getString(R.string.recording_offset_later, 200), offsetLabel())
             }
             await("cursor follows the adjusted score clock while the recording remains at the same position") {
-                nativePosition() == base && kotlin.math.abs((unshiftedTime - api.timePosition) * .5 - 200) < 30
+                recordingPosition() == base && kotlin.math.abs((unshiftedTime - api.timePosition) * .5 - 200) < 30
             }
             await("alignment panel laid out") { button(R.id.recording_alignment_save).width > 0 }
             ui {
@@ -286,7 +285,7 @@ class ReadingSessionIntegrationTest {
                 button(R.id.play_pause).performClick()
                 assertTrue(api.isLooping)
             }
-            await("recording advances with the alignment controls open") { nativePosition() > base + 100 }
+            await("recording advances with the alignment controls open") { recordingPosition() > base + 100 }
             ui {
                 button(R.id.recording_alignment_earlier).performClick()
                 assertEquals(activity.getString(R.string.recording_offset_later, 150), offsetLabel())
@@ -295,7 +294,7 @@ class ReadingSessionIntegrationTest {
                 button(R.id.recording_alignment_save).performClick()
             }
             seek()
-            ui { assertEquals((base + 150).toDouble(), nativePosition().toDouble(), 24.0) }
+            ui { assertEquals((base + 150).toDouble(), recordingPosition().toDouble(), 24.0) }
             ui {
                 button(R.id.recording_alignment).performClick()
                 repeat(5) { button(R.id.recording_alignment_earlier).performClick() }
@@ -312,7 +311,7 @@ class ReadingSessionIntegrationTest {
             ready()
             seek()
             ui {
-                assertEquals((base + 150).toDouble(), nativePosition().toDouble(), 24.0)
+                assertEquals((base + 150).toDouble(), recordingPosition().toDouble(), 24.0)
                 activity.openUri(Uri.fromFile(other))
             }
             ready()
@@ -324,7 +323,7 @@ class ReadingSessionIntegrationTest {
             ui { assertEquals(activity.getString(R.string.recording_offset_later, 150), offsetLabel()) }
             seek()
             ui {
-                assertEquals((base + 150).toDouble(), nativePosition().toDouble(), 24.0)
+                assertEquals((base + 150).toDouble(), recordingPosition().toDouble(), 24.0)
                 assertEquals(PlayerState.Paused, api.playerState)
             }
         } finally {
@@ -405,20 +404,20 @@ class ReadingSessionIntegrationTest {
         ui { activity.changeSpeed(.73);api.masterVolume=.4;selectSecondTrack();api.tickPosition=12800.0 }
         var previous=-1;var stable=0
         await("initial physical recording seek settles") {
-            val position=nativePosition()
+            val position=recordingPosition()
             stable=if(position>0 && position==previous && kotlin.math.abs(api.tickPosition-12800.0)<20) stable+1 else 0
             previous=position;stable>=3
         }
-        val position=ui { nativePosition() }
+        val position=ui { recordingPosition() }
         recreate()
-        await("physical recording position restored") { kotlin.math.abs(nativePosition()-position)<30 && kotlin.math.abs(api.tickPosition-12800.0)<20 }
+        await("physical recording position restored") { kotlin.math.abs(recordingPosition()-position)<30 && kotlin.math.abs(api.tickPosition-12800.0)<20 }
         ui {
             assertTrue(api.player!!.output is IExternalMediaSynthOutput)
             assertEquals(.73,api.playbackSpeed,0.0);assertEquals(.4,api.masterVolume,0.0001)
             assertEquals(1,api.tracks[0].index.toInt());assertEquals(PlayerState.Paused,api.playerState)
         }
-        val held=ui { nativePosition() };SystemClock.sleep(200)
-        ui { assertTrue("Restoring the screen must not start the recording",kotlin.math.abs(held-nativePosition())<=20) }
+        val held=ui { recordingPosition() };SystemClock.sleep(200)
+        ui { assertTrue("Restoring the screen must not start the recording",kotlin.math.abs(held-recordingPosition())<=20) }
     }
     @Test fun recreatingAnImportedSingleTrackKeepsItsPosition() {
         val fixture = instrument.practiceScoreUri()
@@ -431,20 +430,20 @@ class ReadingSessionIntegrationTest {
     }
     @Test fun pausingRecordingInsideAWholeBarRestPreservesThePhysicalAndScorePosition() {
         ui { selectSecondTrack();activity.findViewById<Button>(R.id.play_pause).performClick() }
-        await("recording reaches the middle of a whole-bar rest") { nativePosition()>900 && api.timePosition>900 }
+        await("recording reaches the middle of a whole-bar rest") { recordingPosition()>900 && api.timePosition>900 }
         val before=ui {
-            val raw=nativePosition();activity.findViewById<Button>(R.id.play_pause).performClick();raw
+            val raw=recordingPosition();activity.findViewById<Button>(R.id.play_pause).performClick();raw
         }
         SystemClock.sleep(250)
         ui {
             assertEquals(PlayerState.Paused,api.playerState)
-            assertTrue("Pause rewound the recording: $before -> ${nativePosition()} ms",kotlin.math.abs(before-nativePosition())<=50)
+            assertTrue("Pause rewound the recording: $before -> ${recordingPosition()} ms",kotlin.math.abs(before-recordingPosition())<=50)
             assertEquals("Pause rewound the score clock",before.toDouble(),api.timePosition,50.0)
         }
     }
     @Test fun switchingSourceWhileRecordingPlaysPreservesThePositionBeforePauseSnapping() {
         ui { selectSecondTrack();activity.findViewById<Button>(R.id.play_pause).performClick() }
-        await("recording advances") { nativePosition()>900 && api.timePosition>900 }
+        await("recording advances") { recordingPosition()>900 && api.timePosition>900 }
         val before=ui { val tick=api.tickPosition;activity.switchSource(false);tick }
         ready()
         ui {

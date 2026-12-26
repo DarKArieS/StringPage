@@ -203,14 +203,13 @@ class PlayerIntegrationTest {
         }
         ui { assertEquals(PlayerState.Paused, api.playerState) }
         playPause()
-        await("the recording actually advances at ten percent") {
-            val output = api.player!!.output as IExternalMediaSynthOutput
-            val handler = output.handler as EmbeddedAudio
-            val field = EmbeddedAudio::class.java.getDeclaredField("media").apply { isAccessible = true }
-            val player = field.get(handler) as android.media.MediaPlayer
-            player.isPlaying && player.currentPosition > 100 &&
-                kotlin.math.abs(player.playbackParams.speed - 0.1f) < 0.001f
-        }
+        fun recording() = ((api.player!!.output as IExternalMediaSynthOutput).handler as EmbeddedAudio).currentPositionMs!!
+        await("the recording actually advances at ten percent") { recording() > 100 }
+        val from = ui { recording() }
+        val started = SystemClock.elapsedRealtime()
+        SystemClock.sleep(2000)
+        val rate = (ui { recording() } - from) / (SystemClock.elapsedRealtime() - started)
+        assertEquals("The recording must run at the chosen speed", 0.1, rate, 0.04)
         playPause()
         ui { activity.switchSource(false) }
         awaitReady()
@@ -267,12 +266,11 @@ class PlayerIntegrationTest {
         await("recording clock advances") { api.timePosition > 1200 }
         val paused = ui {
             val handler=(api.player!!.output as IExternalMediaSynthOutput).handler as EmbeddedAudio
-            val media=EmbeddedAudio::class.java.getDeclaredField("media").apply { isAccessible=true }.get(handler) as android.media.MediaPlayer
             // The API briefly reports alphaTab's beat-snapped pause while the
-            // native seek settles. The physical recording clock is authoritative.
-            val physical=media.currentPosition
+            // seek settles. The recording clock is authoritative.
+            val physical=handler.currentPositionMs!!
             activity.findViewById<Button>(R.id.play_pause).performClick()
-            physical.toDouble()
+            physical
         }
         SystemClock.sleep(500)
         ui { assertEquals(PlayerState.Paused,api.playerState);assertEquals(paused, api.timePosition, 50.0) }
@@ -303,8 +301,7 @@ class PlayerIntegrationTest {
         val transport=ui {
             val output=api.player?.output as? IExternalMediaSynthOutput
             val handler=output?.handler as? EmbeddedAudio
-            val media=handler?.let { EmbeddedAudio::class.java.getDeclaredField("media").apply { isAccessible=true }.get(it) as? android.media.MediaPlayer }
-            "physical=${media?.currentPosition}, nativePlaying=${media?.isPlaying}, outputCurrent=${handler?.output===output}"
+            "recording=${handler?.currentPositionMs}, outputCurrent=${handler?.output===output}"
         }
         assertTrue("The recording must loop back to the selected bar; sawEnd=$sawEnd; $observations; $transport", wrapped)
         ui { assertFalse(activity.applyLoopRange(5, 2)) }
