@@ -75,6 +75,18 @@ internal class PreparedScoreTime(file: MidiFile) {
         }
     }
 
+    /** The last whole tick that sounds before [mediaMs] on the recording, or 0 when that is within the first tick. */
+    fun tickAtMedia(map: MetronomeTimeMap, mediaMs: Double): Double {
+        if (map.mediaAt(timeAt(0.0)) >= mediaMs) return 0.0
+        var low = 0.0
+        var high = endTick
+        repeat(48) {
+            val mid = (low + high) / 2
+            if (map.mediaAt(timeAt(mid)) < mediaMs) low = mid else high = mid
+        }
+        return Math.floor(low)
+    }
+
     fun tickAt(ms: Double): Double {
         val index = tempos.binarySearchBy(ms) { it.ms }
         val point = tempos[if (index >= 0) index else (-index - 2).coerceAtLeast(0)]

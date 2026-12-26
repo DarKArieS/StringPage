@@ -11,6 +11,7 @@ import alphaTab.midi.ControllerType
 import alphaTab.midi.EndOfTrackEvent
 import alphaTab.midi.MidiFile
 import alphaTab.midi.MidiFileGenerator
+import alphaTab.midi.NoteEvent
 import alphaTab.midi.ProgramChangeEvent
 import alphaTab.midi.TempoChangeEvent
 import alphaTab.midi.TimeSignatureEvent
@@ -19,6 +20,7 @@ import alphaTab.model.Score
 import alphaTab.synth.AlphaSynthAudioExporter
 import alphaTab.synth.AudioExportOptions
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 /** Prepares the audio input once. Amplifier edits reuse these time-aligned stems. */
 internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArray) {
@@ -98,41 +100,75 @@ internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArr
     }
 
     /**
-     * Renders the audible tracks as one stem on the recording's clock: the file's tempos are replaced so
-     * that each bar lasts as long as [map] says it does in the recording. The stem's first frame
-     * sits at [Recording.startMs] on the map's media axis.
+     * Renders the audible tracks on the recording's clock: the file's tempos are replaced so that each
+     * bar lasts as long as [map] says it does in the recording. The part from [fromMs] (media time) to the
+     * end comes first and is [publish]ed while it is still being written, so it can play at once. What
+     * lies before [fromMs] follows as a second stem.
      */
     fun prepareRecording(
         score: Score, settings: Settings, tones: List<GuitarTone>, transpose: Int, map: MetronomeTimeMap,
-        sampleRate: Int, cancelled: () -> Boolean
-    ): Recording {
+        sampleRate: Int, fromMs: Double, cancelled: () -> Boolean, publish: (Recording) -> Unit
+    ) {
         fun checkActive() = check(!cancelled() && !Thread.currentThread().isInterrupted) { appString(R.string.error_preparation_cancelled) }
         val (midi, _, pitches, timing, audible) = source(score, settings, tones, ::checkActive)
         val warped = timing.warpedTempos(map)
-        val file = File.createTempFile("recording-synth-", ".pcm", directory)
-        var success = false
-        try {
-            val maximumFrames = minOf(512L * 1024 * 1024, directory.usableSpace - 64L * 1024 * 1024) / PcmStem.FRAME_BYTES
-            val stem = writeStem(selectMidi(midi, audible, false, warped), pitches, transpose, file, sampleRate) { frames ->
+        val head = timing.tickAtMedia(map, fromMs)
+        val maximumFrames = minOf(512L * 1024 * 1024, directory.usableSpace - 64L * 1024 * 1024) / PcmStem.FRAME_BYTES
+        fun render(file: File, tempos: List<TempoChangeEvent>, from: Double, until: Double, startMs: Double) {
+            val live = AtomicLong(0)
+            var published = false
+            val select = selectMidi(midi, audible, false, tempos, from, until)
+            writeStem(select, pitches, transpose, file, sampleRate, onFlush = { frames ->
+                live.set(frames)
+                if (!published && frames > 0) { published = true; publish(Recording(PcmStem(file, 0), startMs, live::get)) }
+            }) { frames ->
                 checkActive()
                 require(frames <= maximumFrames) { appString(R.string.error_amp_no_space) }
             }
-            return Recording(stem, map.mediaAt(0.0)).also { success = true }
-        } finally { if (!success) file.delete() }
+        }
+        val first = File.createTempFile("recording-synth-", ".pcm", directory)
+        var success = false
+        try {
+            if (head <= 0.0) render(first, warped, 0.0, Double.POSITIVE_INFINITY, map.mediaAt(0.0))
+            else {
+                // Everything before the head passes in a few microseconds and is silent: the notes are dropped.
+                val fast = HEAD_MICROS_PER_QUARTER
+                val lead = head * fast / (midi.division * 1000.0)
+                val current = warped.lastOrNull { it.tick <= head } ?: warped.first()
+                val tempos = listOf(TempoChangeEvent(0.0, fast), TempoChangeEvent(head, current.microSecondsPerQuarterNote)) +
+                    warped.filter { it.tick > head }
+                render(first, tempos, head, Double.POSITIVE_INFINITY, map.mediaAt(timing.timeAt(head)) - lead)
+            }
+            success = true
+        } finally { if (!success) first.delete() }
+        if (head <= 0.0) return
+        val second = File.createTempFile("recording-synth-", ".pcm", directory)
+        success = false
+        try {
+            render(second, warped.filter { it.tick < head }, 0.0, head, map.mediaAt(0.0))
+            success = true
+        } finally { if (!success) second.delete() }
     }
 
-    class Recording(val stem: PcmStem, val startMs: Double)
+    /** [frames] says how much of [stem]'s file is written so far. */
+    class Recording(val stem: PcmStem, val startMs: Double, val frames: () -> Long)
 
+    /** With [from] and [until], notes before [from] are dropped and the file ends at [until]. */
     private fun selectMidi(
-        score: MidiFile, slots: Set<Int>, dry: Boolean, tempos: List<TempoChangeEvent>? = null
+        score: MidiFile, slots: Set<Int>, dry: Boolean, tempos: List<TempoChangeEvent>? = null,
+        from: Double = 0.0, until: Double = Double.POSITIVE_INFINITY
     ): MidiFile = MidiFile().apply {
         division = score.division
         tickShift = score.tickShift
         tempos?.forEach(::addEvent)
+        val bounded = until != Double.POSITIVE_INFINITY
         for (event in score.events) {
             when {
+                event.tick >= until -> continue
+                event is NoteEvent && event.tick < from -> continue
                 event is TempoChangeEvent -> if (tempos == null) addEvent(event)
-                event is TimeSignatureEvent || event is EndOfTrackEvent -> addEvent(event)
+                event is EndOfTrackEvent -> if (!bounded) addEvent(event)
+                event is TimeSignatureEvent -> addEvent(event)
                 event.track.toInt() !in slots -> continue
                 dry && event is ProgramChangeEvent -> addEvent(
                     ProgramChangeEvent(event.track, event.tick, event.channel, GuitarTone.Clean.program!!)
@@ -149,11 +185,12 @@ internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArr
                 else -> addEvent(event)
             }
         }
+        if (bounded) addEvent(EndOfTrackEvent(0.0, until))
     }
 
     private fun writeStem(
         midi: MidiFile, pitches: DoubleDoubleMap, transpose: Int, file: File, sampleRate: Int = SAMPLE_RATE,
-        checkActive: (Long) -> Unit
+        onFlush: ((Long) -> Unit)? = null, checkActive: (Long) -> Unit
     ): PcmStem {
         val exporter = AlphaSynthAudioExporter(AudioExportOptions().apply {
             this.sampleRate = sampleRate.toDouble()
@@ -168,6 +205,7 @@ internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArr
         }
         exporter.setup()
         var frames = 0L
+        var flushed = 0L
         PcmStem.Writer(file).use { output ->
             var block = FloatArray(0)
             while (true) {
@@ -180,11 +218,18 @@ internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArr
                 frames += length / 2
                 checkActive(frames)
                 output.write(block, length / 2)
+                // Half a second at a time keeps the file readable while it grows without a write per block.
+                if (onFlush != null && frames - flushed >= sampleRate / 2) { flushed = frames; onFlush(output.flush()) }
             }
             require(frames > 0) { appString(R.string.error_amp_no_audio) }
+            onFlush?.invoke(output.flush())
             return output.stem()
         }
     }
 
-    companion object { private const val SAMPLE_RATE = 44100 }
+    companion object {
+        private const val SAMPLE_RATE = 44100
+        /** The silent run-in before a render's first note takes no time worth correcting for: 6e10 bpm. */
+        private const val HEAD_MICROS_PER_QUARTER = 0.001
+    }
 }

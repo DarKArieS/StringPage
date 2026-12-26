@@ -16,8 +16,10 @@ import java.io.IOException
 class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHandler {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var request = 0
-    @Volatile private var synthStartMs = 0.0
-    private var synth: PcmStem? = null
+    private class SynthSegment(val stem: PcmStem, val startMs: Double, val frames: () -> Long) {
+        var part: AmpStems.Part? = null
+    }
+    private val synth = ArrayList<SynthSegment>()
     private var engine: StemAudio? = null
     private var ready = false
     private var rate = 1.0
@@ -57,26 +59,34 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
 
     internal val sampleRateHz: Int? get() = if (ready) engine?.sampleRateHz else null
 
+    /** Where the score's media clock is now, or null while nothing plays. */
+    internal val currentMediaMs: Double? get() = currentPositionMs?.let(::scoreMediaTime)
+
     /**
-     * Mixes [stem] in beside the recording, or nothing when it is null. Its first frame sits at [startMs] on
-     * the score's media clock. This takes over the stem's file and deletes it once it is replaced or released.
+     * Mixes [stem] in beside the recording. Its first frame sits at [startMs] on the score's media clock and
+     * [frames] says how much of it is written, so it can play while it is still being rendered. This takes
+     * over the stem's file and deletes it when the synthesizer is cleared or the recording is released.
      */
-    internal fun setSynth(stem: PcmStem?, startMs: Double) {
-        val previous = synth
-        synth = stem
-        synthStartMs = startMs
+    internal fun addSynth(stem: PcmStem, startMs: Double, frames: () -> Long) {
+        synth += SynthSegment(stem, startMs, frames)
         applySynth()
-        if (previous != null && previous != stem) previous.file.delete()
+    }
+
+    internal fun clearSynth() {
+        val old = synth.toList()
+        synth.clear()
+        applySynth()
+        old.forEach { it.stem.file.delete() }
     }
 
     private fun applySynth() {
         val current = engine ?: return
         if (!ready) return
-        val stem = synth
         val rate = current.sampleRateHz
-        current.setExtra(stem?.let {
-            AmpStems.Part(null, it, level = { MixLevels.synthGain },
-                offsetFrames = { Math.round((recordingOffsetMs + synthStartMs) * rate / 1000.0) })
+        current.setExtras(synth.map { segment ->
+            segment.part ?: AmpStems.Part(null, segment.stem, level = { MixLevels.synthGain },
+                offsetFrames = { Math.round((recordingOffsetMs + segment.startMs) * rate / 1000.0) },
+                liveFrames = segment.frames).also { segment.part = it }
         })
     }
 
@@ -161,7 +171,7 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
     fun release() {
         request++
         ready = false
-        synth?.file?.delete(); synth = null
+        synth.forEach { it.stem.file.delete() }; synth.clear()
         engine?.close(); engine = null
         clickClock = null
         metronomeEndMs = null

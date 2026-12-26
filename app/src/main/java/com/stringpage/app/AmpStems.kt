@@ -32,11 +32,15 @@ internal data class PcmStem(val file: File, val frames: Long, val pcm16: Boolean
             frames += count
         }
 
+        /** Pushes what was written to the file, so a reader can use it, and returns the frames it now holds. */
+        fun flush(): Long { stream.flush(); return frames }
+
         fun stem() = PcmStem(file, frames)
         override fun close() = stream.close()
     }
 
-    class Reader(private val stem: PcmStem, capacity: Int) : Closeable {
+    /** [frames] tells how much of a file that is still being written can be read. */
+    class Reader(private val stem: PcmStem, capacity: Int, private val frames: (() -> Long)? = null) : Closeable {
         private val frameBytes = if (stem.pcm16) FRAME_BYTES / 2 else FRAME_BYTES
         private val file = RandomAccessFile(stem.file, "r")
         private val bytes = ByteBuffer.allocate(capacity * frameBytes)
@@ -48,7 +52,8 @@ internal data class PcmStem(val file: File, val frames: Long, val pcm16: Boolean
         fun read(frame: Long, target: FloatArray, count: Int) {
             val lead = (-frame).coerceIn(0, count.toLong()).toInt()
             val from = frame + lead
-            val available = minOf((count - lead).toLong(), (stem.frames - from).coerceAtLeast(0)).toInt()
+            val total = frames?.invoke() ?: stem.frames
+            val available = minOf((count - lead).toLong(), (total - from).coerceAtLeast(0)).toInt()
             target.fill(0f, 0, lead * 2)
             if (available > 0) {
                 val offset = stem.dataOffset + from * frameBytes
@@ -82,11 +87,12 @@ internal class AmpStems(
 ) : Closeable {
     /**
      * [level] scales the part as it is mixed. [offsetFrames] is where the stem's first frame sits on the
-     * mixer's clock, so a stem rendered on another timeline lines up with the rest.
+     * mixer's clock, so a stem rendered on another timeline lines up with the rest. [liveFrames] is how many
+     * frames of [original] exist while it is still being rendered.
      */
     data class Part(
         val track: Int?, val original: PcmStem, val dry: PcmStem = original,
-        val level: () -> Float = { 1f }, val offsetFrames: () -> Long = { 0L }
+        val level: () -> Float = { 1f }, val offsetFrames: () -> Long = { 0L }, val liveFrames: (() -> Long)? = null
     )
 
     val frames = parts.maxOf { maxOf(it.original.frames, it.dry.frames) }
@@ -115,7 +121,7 @@ internal class LiveAmpMixer(private val stems: AmpStems, private val block: Int)
 
     private inner class PartMixer(val part: AmpStems.Part) : Closeable {
         val index = part.track
-        val original = PcmStem.Reader(part.original, block)
+        val original = PcmStem.Reader(part.original, block, part.liveFrames)
         val dry = try { if (part.original == part.dry) original else PcmStem.Reader(part.dry, block) }
         catch (error: Exception) { original.close(); throw error }
         var config: GuitarAmpSettings? = null

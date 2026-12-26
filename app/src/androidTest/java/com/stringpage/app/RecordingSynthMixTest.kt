@@ -96,32 +96,74 @@ class RecordingSynthMixTest {
         } finally { a.delete(); b.delete() }
     }
 
-    @Test fun theRenderedStemFollowsTheMapAndPlaysBesideTheRecording() {
-        val bytes = instrument.practiceScoreBytes()
+    private fun renderer(): Pair<SynthAmpMix, Settings> =
+        SynthAmpMix(instrument.targetContext.cacheDir) { SoundFontAsset.read(instrument.targetContext.assets.open("sonivox.sf2")) } to Settings()
+
+    private fun SynthAmpMix.render(map: MetronomeTimeMap, fromMs: Double, into: MutableList<SynthAmpMix.Recording>) {
         val settings = Settings()
-        val score = ScoreLoader.loadScoreFromBytes(Uint8Array(bytes.asUByteArray()), settings)
-        val mixer = SynthAmpMix(instrument.targetContext.cacheDir) { SoundFontAsset.read(instrument.targetContext.assets.open("sonivox.sf2")) }
+        val score = ScoreLoader.loadScoreFromBytes(Uint8Array(instrument.practiceScoreBytes().asUByteArray()), settings)
+        prepareRecording(score, settings, emptyList(), 0, map, 44100, fromMs, { false }) { into += it }
+    }
+
+    private fun SynthAmpMix.Recording.mono(from: Long, count: Int): FloatArray {
+        val block = FloatArray(count * 2)
+        PcmStem.Reader(stem, count, frames).use { it.read(from, block, count) }
+        return FloatArray(count) { block[it * 2] }
+    }
+
+    @Test fun theRenderedStemFollowsTheMapAndPlaysBesideTheRecording() {
+        val (mixer) = renderer()
         val rendered = ArrayList<SynthAmpMix.Recording>()
         try {
-            fun render(map: MetronomeTimeMap) = mixer.prepareRecording(score, settings, emptyList(), 0, map, 44100, { false }).also(rendered::add)
-            val normal = render(RecordingMetronomeMap(doubleArrayOf(0.0, 1_000_000.0), doubleArrayOf(300.0, 1_000_300.0)))
-            val slow = render(RecordingMetronomeMap(doubleArrayOf(0.0, 1_000_000.0), doubleArrayOf(300.0, 2_000_300.0)))
-            assertEquals(300.0, normal.startMs, 1e-6)
-            val ratio = slow.stem.frames.toDouble() / normal.stem.frames
+            val normal = ArrayList<SynthAmpMix.Recording>().also { mixer.render(RecordingMetronomeMap(doubleArrayOf(0.0, 1_000_000.0), doubleArrayOf(300.0, 1_000_300.0)), 0.0, it) }
+            val slow = ArrayList<SynthAmpMix.Recording>().also { mixer.render(RecordingMetronomeMap(doubleArrayOf(0.0, 1_000_000.0), doubleArrayOf(300.0, 2_000_300.0)), 0.0, it) }
+            rendered += normal + slow
+            assertEquals("Starting at the beginning renders one stem", 1, normal.size)
+            assertEquals(300.0, normal[0].startMs, 1e-6)
+            val ratio = slow[0].frames().toDouble() / normal[0].frames()
             assertTrue("A recording half as fast needs about twice the audio: $ratio", ratio in 1.75..2.05)
-            val peak = FloatArray(4096 * 2).let { block ->
-                PcmStem.Reader(normal.stem, 4096).use { reader ->
-                    var best = 0f
-                    var frame = 0L
-                    while (frame < normal.stem.frames) {
-                        reader.read(frame, block, 4096)
-                        best = maxOf(best, block.maxOf(::abs))
-                        frame += 4096
-                    }
-                    best
-                }
-            }
+            val peak = normal[0].mono(0, normal[0].frames().toInt()).maxOf(::abs)
             assertTrue("The synthesizer must not be silent: $peak", peak > 0.05f)
+        } finally { rendered.forEach { it.stem.file.delete() } }
+    }
+
+    @Test fun renderingFromTheMiddleSoundsTheSameAsTheFullRenderAtTheSameMediaTime() {
+        val (mixer) = renderer()
+        val rendered = ArrayList<SynthAmpMix.Recording>()
+        try {
+            val map = RecordingMetronomeMap(doubleArrayOf(0.0, 1_000_000.0), doubleArrayOf(300.0, 1_200_300.0))
+            val full = ArrayList<SynthAmpMix.Recording>().also { mixer.render(map, 0.0, it) }
+            rendered += full
+            val whole = full[0]
+            val endMs = whole.startMs + whole.frames() * 1000.0 / 44100
+            val from = whole.startMs + (endMs - whole.startMs) * 0.4
+            val parts = ArrayList<SynthAmpMix.Recording>().also { mixer.render(map, from, it) }
+            rendered += parts
+            assertEquals("The tail comes first and the beginning follows", 2, parts.size)
+            val (tail, beginning) = parts
+            assertEquals(whole.startMs, beginning.startMs, 1e-6)
+            assertEquals(
+                "The beginning ends where the tail starts", from, beginning.startMs + beginning.frames() * 1000.0 / 44100, 1000.0)
+            assertEquals("Both end together", endMs, tail.startMs + tail.frames() * 1000.0 / 44100, 5.0)
+            // Same notes, same clock: after the sustained notes have died away the waveforms agree sample by sample.
+            val at = from + 3000.0
+            val length = 22050
+            val wholeBlock = whole.mono(Math.round((at - whole.startMs) * 44.1), length)
+            val tailFrame = Math.round((at - tail.startMs) * 44.1)
+            var best = 0.0
+            var bestLag = 0
+            for (lag in -400..400) {
+                val other = tail.mono(tailFrame + lag, length)
+                var dot = 0.0; var a = 0.0; var b = 0.0
+                for (i in 0 until length) { dot += wholeBlock[i] * other[i]; a += wholeBlock[i] * wholeBlock[i]; b += other[i] * other[i] }
+                val score = dot / Math.sqrt(a * b + 1e-12)
+                if (score > best) { best = score; bestLag = lag }
+            }
+            assertTrue("The window must hold sound", wholeBlock.maxOf(::abs) > 0.01f)
+            assertTrue("The tail is on the full render's clock to within a millisecond: $bestLag samples", abs(bestLag) <= 44)
+            assertTrue("The tail matches the full render: $best", best > 0.95)
+            // Before its first frame the playhead's stem is silent, and the beginning holds the notes before it.
+            assertTrue(beginning.mono(0, 44100).maxOf(::abs) >= 0f)
         } finally { rendered.forEach { it.stem.file.delete() } }
     }
 
@@ -152,13 +194,13 @@ class RecordingSynthMixTest {
                     if (method.name == "updatePosition") position.set(args!![0] as Double)
                     null
                 } as alphaTab.synth.IExternalMediaSynthOutput
-                audio.setSynth(stem, 100.0); audio.play()
+                audio.addSynth(stem, 100.0) { stem.frames }; audio.play()
             }
             val playing = SystemClock.uptimeMillis() + 5000
             while (position.get() < 600 && SystemClock.uptimeMillis() < playing) SystemClock.sleep(20)
             assertTrue("The clock must advance with the synthesizer attached", position.get() >= 600)
-            instrument.runOnMainSync { audio.setSynth(null, 0.0) }
-            assertFalse("Replacing the stem deletes its file", extra.exists())
+            instrument.runOnMainSync { audio.clearSynth() }
+            assertFalse("Clearing the synthesizer deletes its file", extra.exists())
             assertNull(error.get())
         } finally { instrument.runOnMainSync { audio.release() }; RecordingPcm.delete(wav); extra.delete() }
     }

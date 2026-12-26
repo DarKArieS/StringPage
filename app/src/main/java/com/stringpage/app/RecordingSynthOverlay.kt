@@ -23,6 +23,9 @@ internal class RecordingSynthOverlay(
     private var cancel: AtomicBoolean? = null
     @Volatile private var closed = false
 
+    // Renders that an earlier process left behind when it was killed.
+    init { activity.cacheDir.listFiles { file -> file.name.startsWith("recording-synth-") }?.forEach { it.delete() } }
+
     /** Replaces any earlier render. Call it from the main thread once the recording is ready. */
     fun start(score: Score, settings: Settings, tones: List<GuitarTone>, map: MetronomeTimeMap) {
         stop()
@@ -30,16 +33,28 @@ internal class RecordingSynthOverlay(
         val flag = AtomicBoolean(false)
         cancel = flag
         val load = audio.generation
+        // Start a little before the playhead, so the first notes it reaches are not cut off.
+        val from = (audio.currentMediaMs ?: 0.0) - LEAD_MS
         status(true)
         worker.execute {
-            val result = runCatching { mixer.prepareRecording(score, settings, tones, 0, map, rate, flag::get) }
+            fun current() = !closed && !flag.get() && load == audio.generation && cancel === flag
+            val result = runCatching {
+                mixer.prepareRecording(score, settings, tones, 0, map, rate, from, flag::get) { recording ->
+                    activity.runOnUiThread {
+                        if (current()) {
+                            // The first stem is playable already, so the wait is over.
+                            status(false)
+                            audio.addSynth(recording.stem, recording.startMs, recording.frames)
+                        } else recording.stem.file.delete()
+                    }
+                }
+            }
             activity.runOnUiThread {
-                val current = !closed && !flag.get() && load == audio.generation
-                if (current && cancel === flag) {
+                if (current()) {
                     cancel = null
                     status(false)
-                    result.onSuccess { audio.setSynth(it.stem, it.startMs) }.onFailure(failed)
-                } else result.getOrNull()?.stem?.file?.delete()
+                    result.onFailure(failed)
+                }
             }
         }
     }
@@ -49,7 +64,7 @@ internal class RecordingSynthOverlay(
         cancel?.set(true)
         if (cancel != null) status(false)
         cancel = null
-        audio.setSynth(null, 0.0)
+        audio.clearSynth()
     }
 
     fun close() {
@@ -57,4 +72,6 @@ internal class RecordingSynthOverlay(
         cancel?.set(true)
         worker.shutdown()
     }
+
+    private companion object { const val LEAD_MS = 1000.0 }
 }
