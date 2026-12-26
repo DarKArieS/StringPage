@@ -88,8 +88,8 @@ internal class ProjectLibrary(
 
     private fun options(library: AlertDialog?, history: List<ScoreProjects.Revision>, current: Boolean) {
         val latest = history.first()
-        val actions = mutableListOf(context.getString(R.string.project_history), context.getString(R.string.project_save_as_new))
-        if (!current) actions.add(context.getString(R.string.project_delete))
+        val actions = mutableListOf(context.getString(R.string.project_history), context.getString(R.string.project_save_as_new),
+            context.getString(R.string.project_delete))
         AlertDialog.Builder(context).setTitle(latest.title).setItems(actions.toTypedArray()) { _, choice ->
             when (choice) {
                 0 -> {
@@ -108,7 +108,8 @@ internal class ProjectLibrary(
                 }
                 1 -> { library?.dismiss(); open(latest, true) }
                 2 -> AlertDialog.Builder(context).setTitle(context.getString(R.string.project_delete_title, latest.title))
-                    .setMessage(context.getString(R.string.project_delete_message, history.size))
+                    .setMessage(context.getString(R.string.project_delete_message, history.size) +
+                        if (current) "\n" + context.getString(R.string.project_delete_current_message) else "")
                     .setPositiveButton(context.getString(R.string.common_delete)) { _, _ -> library?.dismiss(); remove(latest) }
                     .setNegativeButton(context.getString(R.string.common_cancel), null).show()
             }

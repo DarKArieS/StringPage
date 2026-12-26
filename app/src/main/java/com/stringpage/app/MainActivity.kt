@@ -449,7 +449,7 @@ open class MainActivity : AppCompatActivity() {
         libraryToggle = headerAction("", "library") { libraryPinned = !libraryPinned; applyAdaptiveLayout(currentWidth) }.apply {
             id = R.id.reader_library_toggle
         }
-        headerToolbar.addView(libraryToggle, LinearLayout.LayoutParams(dp(48), dp(48)))
+        headerToolbar.addView(libraryToggle, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
         headerToolbar.addView(headerLogo, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) })
         headerToolbar.addWeighted(brand, 1f, 48)
         headerToolbar.addWeighted(title, 1f, 48)
@@ -869,7 +869,11 @@ open class MainActivity : AppCompatActivity() {
         libraryToggle.visibility = if (loaded && wide && !fullSheet) View.VISIBLE else View.GONE
         libraryToggle.contentDescription = if (libraryPinned) getString(R.string.reader_library_collapse) else getString(R.string.reader_library_expand)
         libraryToggle.tooltipText = libraryToggle.contentDescription
-        libraryToggle.isSelected = libraryPinned
+        // Mirrors the practice panel toggle: one panel glyph, highlighted while its panel is shown.
+        val libraryShown = sidebar.visibility == View.VISIBLE
+        libraryToggle.isSelected = libraryShown
+        libraryToggle.background = AppUi.ripple(this, if (libraryShown) AppUi.selected else Color.TRANSPARENT, 8,
+            if (libraryShown) accent else null)
         recentHeader.visibility = if (libraryToggle.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         importHeader.visibility = if (loaded) View.GONE else View.VISIBLE
         title.visibility = if (loaded) View.VISIBLE else View.GONE
@@ -932,7 +936,7 @@ open class MainActivity : AppCompatActivity() {
         }
         val labeled = currentWidth >= 840 && resources.configuration.fontScale <= 1.2f
         headerGlyph(recentHeader, "library", getString(R.string.reader_library), (currentWidth >= 390 && resources.configuration.fontScale <= 1.2f && !fullSheet) || labeled)
-        headerGlyph(libraryToggle, if (libraryPinned) "back" else "library", if (libraryPinned) getString(R.string.reader_library_collapse) else getString(R.string.reader_library_expand), false)
+        headerGlyph(libraryToggle, "library", if (libraryPinned) getString(R.string.reader_library_collapse) else getString(R.string.reader_library_expand), false)
         headerGlyph(editScoreButton, if (scoreEntry.isOpen) "check" else "edit", if (scoreEntry.isOpen) getString(R.string.reader_done_editing) else getString(R.string.reader_edit), labeled)
         headerGlyph(fullScreen, if (fullSheet) "close" else "full", if (fullSheet) getString(R.string.reader_exit_full_screen) else getString(R.string.reader_full_screen), labeled)
         headerGlyph(moreButton, "more", getString(R.string.common_more), !loaded && currentWidth >= 400 || labeled)
@@ -2844,7 +2848,15 @@ open class MainActivity : AppCompatActivity() {
         if (loading || importing || pdfPreview) return
         withProjects({ projects.list() }) { revisions ->
             val manager = ProjectLibrary(this, project?.id, { revision, copy -> openProject(revision, copy) }) { revision ->
-                withProjects({ projects.remove(revision) }) {
+                val open = project?.id == revision.id
+                if (open && (loading || importing)) return@ProjectLibrary
+                if (open) closeDocument()
+                withProjects({
+                    // io is serial, so autosaves queued while the score was open have finished.
+                    // Remove the revision they left rather than the one the dialog listed.
+                    if (open) projects.list().filter { it.id == revision.id }.maxByOrNull { it.number }?.let(projects::remove)
+                    else projects.remove(revision)
+                }) {
                     projectPositions.remove(revision.id)
                     bookmarks.remove(revision.id)
                     refreshHome()
@@ -2854,6 +2866,35 @@ open class MainActivity : AppCompatActivity() {
             if (selectedId == null) manager.show(revisions)
             else manager.showOptions(revisions.filter { it.id == selectedId })
         }
+    }
+
+    /** Unloads the open score and returns to the library, so nothing autosaves it again. */
+    private fun closeDocument() {
+        if (scoreEntry.isOpen) setScoreEditing(false)
+        closeRecordingAlignment()
+        recordingDialog?.dismiss()
+        recordingDialog = null
+        resumeAfterToneReload = null
+        if (ampSetupDelegate.isInitialized()) ampSetup.discardScore()
+        if (factorySetupDelegate.isInitialized()) factorySetup.cancel()
+        pausePlayback()
+        cancelLoopPick()
+        ++generation
+        trainer.stop()
+        embedded.release(); embeddedReady = false; midiReady = false; preparedScoreTime = null
+        liveAmp?.close(); liveAmp = null
+        embeddedFile?.delete(); embeddedFile = null
+        hasAudio = false; audioMode = false; factoryMode = false
+        score = null; project = null; documentKey = null; modified = false
+        pendingReaderSession = null
+        fullSheet = false; practiceInline = false
+        editor.reset(null)
+        readingMarks = emptyMap()
+        scoreOverlay.setMarks(readingMarks.keys)
+        setControlsReady(false)
+        homeOpen = true
+        updateReaderChrome()
+        refreshHome()
     }
 
     internal fun openProject(revision: ScoreProjects.Revision, copy: Boolean, edit: Boolean = false) {

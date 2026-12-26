@@ -616,6 +616,7 @@
     <string name="project_revision_current">目前 · %1$s</string>
     <string name="project_delete_title">刪除「%1$s」？</string>
     <string name="project_delete_message">本機專案及其 %1$s 個版本將被刪除。原始樂譜和已匯出的檔案會保留。</string>
+    <string name="project_delete_current_message">這是目前開啟的專案，刪除後會關閉樂譜並回到曲庫首頁。</string>
     <string name="project_empty_message">新增樂譜或修改匯入的樂譜後，會自動儲存在這裡。</string>
     <string name="project_history">歷史版本</string>
     <string name="project_save_as_new">另存為新專案</string>

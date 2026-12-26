@@ -620,6 +620,7 @@
     <string name="project_revision_current">当前 · %1$s</string>
     <string name="project_delete_title">删除「%1$s」？</string>
     <string name="project_delete_message">本机工程及其 %1$s 个版本将被删除。原始乐谱和已导出的文件会保留。</string>
+    <string name="project_delete_current_message">这是当前打开的工程，删除后会关闭乐谱并回到曲库首页。</string>
     <string name="project_empty_message">新建乐谱或修改导入的乐谱后，会自动保存在这里。</string>
     <string name="project_history">历史版本</string>
     <string name="project_save_as_new">另存为新工程</string>
