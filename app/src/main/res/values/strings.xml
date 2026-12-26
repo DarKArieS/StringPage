@@ -154,6 +154,10 @@
     <string name="mix_recording_level_description">原曲混音音量，0 dB 为响度对齐后的基准</string>
     <string name="mix_synth_level">乐谱 MIDI 合成（GeneralUser GS）总音量 %1$s dB</string>
     <string name="mix_synth_level_description">乐谱 MIDI 合成总音量，0 dB 为响度对齐后的基准</string>
+    <string name="mix_recording_synth">内嵌原曲同时播放乐谱 MIDI 合成</string>
+    <string name="mix_recording_synth_description">播放内嵌原曲时，把乐谱的 MIDI 合成按录音的同步点叠加进去</string>
+    <string name="status_recording_synth_preparing">正在准备乐谱 MIDI 合成…</string>
+    <string name="error_title_recording_synth">无法叠加乐谱 MIDI 合成</string>
     <string name="audio_details">音频详情</string>
     <string name="playback_progress">播放进度</string>
     <string name="playback_to_start">回到开头</string>

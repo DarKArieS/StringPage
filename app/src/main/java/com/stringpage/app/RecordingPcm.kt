@@ -57,10 +57,10 @@ internal object RecordingPcm {
     private fun sibling(source: File) = File(source.absolutePath + ".wav")
 
     /** A file from [decode] as a single accompaniment stem. The file stays the caller's. */
-    fun stems(file: File): AmpStems {
+    fun stems(file: File, level: () -> Float = { 1f }): AmpStems {
         val format = format(file) ?: throw IOException(appString(R.string.error_embedded_decode))
         val stem = PcmStem(file, format.frames, pcm16 = true, dataOffset = HEADER.toLong())
-        return AmpStems(listOf(AmpStems.Part(null, stem)), format.sampleRate, syncOffsetMs = 0.0, headroom = 1.0,
+        return AmpStems(listOf(AmpStems.Part(null, stem, level = level)), format.sampleRate, syncOffsetMs = 0.0, headroom = 1.0,
             saturate = false, ownsFiles = false)
     }
 

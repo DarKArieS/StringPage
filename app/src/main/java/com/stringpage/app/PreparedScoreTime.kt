@@ -51,6 +51,30 @@ internal class PreparedScoreTime(file: MidiFile) {
         return RecordingMetronomeMap(anchors.map { it.first }.toDoubleArray(), anchors.map { it.second }.toDoubleArray())
     }
 
+    /**
+     * Tempo events that make the file's own clock follow the recording: after replacing the file's
+     * tempos with these, an event at [tick] sounds at `map.mediaAt(timeAt(tick))` plus a constant.
+     * The map is linear between its anchors and the tempo is constant between ticks, so cutting
+     * at both kinds of boundary reproduces it exactly.
+     */
+    fun warpedTempos(map: MetronomeTimeMap): List<TempoChangeEvent> {
+        val ticks = java.util.TreeSet<Double>()
+        ticks.add(0.0)
+        tempos.forEach { if (it.tick in 0.0..endTick) ticks.add(it.tick) }
+        for (anchor in map.anchors) tickAt(anchor).takeIf { it > 0.0 && it < endTick }?.let(ticks::add)
+        ticks.add(endTick)
+        val cuts = ticks.toList()
+        fun event(tick: Double, bpm: Double) = TempoChangeEvent(tick, 60_000_000.0 / bpm)
+        if (cuts.size < 2) return listOf(event(0.0, at(0.0).bpm))
+        return (0 until cuts.size - 1).map { i ->
+            val from = cuts[i]
+            val to = cuts[i + 1]
+            val span = map.mediaAt(timeAt(to)) - map.mediaAt(timeAt(from))
+            val bpm = if (span > 0.0) (to - from) * 60_000.0 / (division * span) else at(from).bpm
+            event(from, bpm)
+        }
+    }
+
     fun tickAt(ms: Double): Double {
         val index = tempos.binarySearchBy(ms) { it.ms }
         val point = tempos[if (index >= 0) index else (-index - 2).coerceAtLeast(0)]

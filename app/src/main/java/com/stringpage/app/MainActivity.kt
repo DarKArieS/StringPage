@@ -108,6 +108,13 @@ open class MainActivity : AppCompatActivity() {
     private var preparedScoreTime: PreparedScoreTime? = null
     private var recordingMetronomeMap: MetronomeTimeMap? = null
     private var restoreAmpSource = false
+    private val recordingSynthDelegate = lazy {
+        RecordingSynthOverlay(this, embedded, { preparing ->
+            if (preparing) setReaderStatus(getString(R.string.status_recording_synth_preparing), prominent = true)
+            else setReaderStatus(getString(R.string.status_playing_embedded))
+        }) { error -> showError(getString(R.string.error_title_recording_synth), error) }
+    }
+    private val recordingSynth by recordingSynthDelegate
     private val embedded by lazy { EmbeddedAudio { error ->
         pausePlayback(); embeddedReady = false; setControlsReady(false)
         showError(getString(R.string.error_title_embedded_playback), error)
@@ -750,6 +757,17 @@ open class MainActivity : AppCompatActivity() {
         }
         sound.addLevelSlider(R.string.mix_synth_level, R.string.mix_synth_level_description, R.id.mix_synth_level,
             MixLevels.synthRange, MixLevels.synthDb) { db -> MixLevels.setSynthDb(this, db) }
+        sound.addView(CheckBox(this).apply {
+            id = R.id.mix_recording_synth
+            text = getString(R.string.mix_recording_synth)
+            contentDescription = getString(R.string.mix_recording_synth_description)
+            textSize = 13f; typeface = AppUi.medium; setTextColor(ink)
+            isChecked = MixLevels.recordingSynth
+            setOnCheckedChangeListener { _, on ->
+                MixLevels.setRecordingSynth(this@MainActivity, on)
+                updateRecordingSynth()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(48)))
         audioDetails = text(getString(R.string.reader_no_score), 11f, muted).apply { setLineSpacing(dp(3).toFloat(), 1f) }
         sound.addView(button(getString(R.string.audio_details)) { showAudioDetails() }.apply {
             AppUi.iconButton(this, "info", muted, 16)
@@ -2106,6 +2124,17 @@ open class MainActivity : AppCompatActivity() {
         recordingMetronomeMap = map
         embedded.setMetronome(practice.mediaMetronome(map), practice::mediaMetronomeVolume)
         updateLiveLoop()
+        updateRecordingSynth()
+    }
+
+    /** Renders the score's MIDI against the recording's current sync points, or removes it when it is switched off. */
+    private fun updateRecordingSynth() {
+        val loaded = score
+        val map = recordingMetronomeMap
+        if (MixLevels.recordingSynth && loaded != null && map != null && audioMode && !preparedMode && embeddedReady &&
+            preparedScoreTime != null) {
+            recordingSynth.start(loaded, sheet.settings, practice.snapshotTones(), map)
+        } else if (recordingSynthDelegate.isInitialized()) recordingSynth.stop()
     }
 
     private fun updateLiveLoop() {
@@ -3451,6 +3480,7 @@ open class MainActivity : AppCompatActivity() {
         if (midiInputDelegate.isInitialized()) midiInput.close()
         batchCancellation?.set(true); batchDialog?.dismiss(); recentUi.close()
         generation++; io.shutdown(); loudnessRequest++; loudnessWorker.shutdown(); unregisterReceiver(unplugged)
+        if (recordingSynthDelegate.isInitialized()) recordingSynth.close()
         embedded.release(); embeddedFile?.let(RecordingPcm::delete)
         liveAmp?.close()
         practice.destroy()

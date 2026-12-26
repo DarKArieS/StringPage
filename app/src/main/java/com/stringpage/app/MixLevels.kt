@@ -28,6 +28,10 @@ internal object MixLevels {
     @Volatile var synthDb = 0
         private set
 
+    /** Whether the score's MIDI synthesis plays beside an embedded recording. */
+    @Volatile var recordingSynth = false
+        private set
+
     /** Linear synthesizer bus gain. Read on the audio threads for every block. */
     @Volatile var synthGain = gain(SYNTH_MAKEUP_DB).toFloat()
         private set
@@ -39,6 +43,12 @@ internal object MixLevels {
         recordingDb = prefs.getInt("recordingDb", 0).coerceIn(recordingRange)
         synthDb = prefs.getInt("synthDb", 0).coerceIn(synthRange)
         synthGain = gain(SYNTH_MAKEUP_DB + synthDb).toFloat()
+        recordingSynth = prefs.getBoolean("recordingSynth", false)
+    }
+
+    fun setRecordingSynth(context: Context, on: Boolean) {
+        recordingSynth = on
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean("recordingSynth", on).apply()
     }
 
     fun setRecordingDb(context: Context, db: Int) {

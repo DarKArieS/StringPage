@@ -44,20 +44,24 @@ internal data class PcmStem(val file: File, val frames: Long, val pcm16: Boolean
         private val samplesView = bytes.asFloatBuffer()
         private val shortView = bytes.asShortBuffer()
 
+        /** Frames before the start read as silence, so a stem can begin later than its clock. */
         fun read(frame: Long, target: FloatArray, count: Int) {
-            val available = minOf(count.toLong(), (stem.frames - frame).coerceAtLeast(0)).toInt()
+            val lead = (-frame).coerceIn(0, count.toLong()).toInt()
+            val from = frame + lead
+            val available = minOf((count - lead).toLong(), (stem.frames - from).coerceAtLeast(0)).toInt()
+            target.fill(0f, 0, lead * 2)
             if (available > 0) {
-                val offset = stem.dataOffset + frame * frameBytes
+                val offset = stem.dataOffset + from * frameBytes
                 if (file.filePointer != offset) file.seek(offset)
                 file.readFully(bytes.array(), 0, available * frameBytes)
                 if (stem.pcm16) {
-                    for (i in 0 until available * 2) target[i] = shortView.get(i) / 32768f
+                    for (i in 0 until available * 2) target[lead * 2 + i] = shortView.get(i) / 32768f
                 } else {
                     samplesView.clear()
-                    samplesView.get(target, 0, available * 2)
+                    samplesView.get(target, lead * 2, available * 2)
                 }
             }
-            target.fill(0f, available * 2, count * 2)
+            target.fill(0f, (lead + available) * 2, count * 2)
         }
 
         override fun close() = file.close()
@@ -76,7 +80,14 @@ internal class AmpStems(
     /** Whether closing deletes the PCM files. A recording belongs to whoever loaded it. */
     private val ownsFiles: Boolean = true
 ) : Closeable {
-    data class Part(val track: Int?, val original: PcmStem, val dry: PcmStem = original)
+    /**
+     * [level] scales the part as it is mixed. [offsetFrames] is where the stem's first frame sits on the
+     * mixer's clock, so a stem rendered on another timeline lines up with the rest.
+     */
+    data class Part(
+        val track: Int?, val original: PcmStem, val dry: PcmStem = original,
+        val level: () -> Float = { 1f }, val offsetFrames: () -> Long = { 0L }
+    )
 
     val frames = parts.maxOf { maxOf(it.original.frames, it.dry.frames) }
     val guitarTracks = parts.mapNotNull { it.track }.toSet()
@@ -102,7 +113,7 @@ internal class LiveAmpMixer(private val stems: AmpStems, private val block: Int)
         catch (error: Exception) { close(); throw error }
     }
 
-    private inner class PartMixer(part: AmpStems.Part) : Closeable {
+    private inner class PartMixer(val part: AmpStems.Part) : Closeable {
         val index = part.track
         val original = PcmStem.Reader(part.original, block)
         val dry = try { if (part.original == part.dry) original else PcmStem.Reader(part.dry, block) }
@@ -139,6 +150,9 @@ internal class LiveAmpMixer(private val stems: AmpStems, private val block: Int)
         }
 
         fun add(target: FloatArray, frames: Int, settings: GuitarAmpSettings?, speed: Double) {
+            val level = part.level()
+            if (level <= 0f) return
+            val source = position - part.offsetFrames()
             if (transition == transitionFrames && settings != config) {
                 val previous = config
                 if (previous != null && settings != null && amp?.updateSpaceControls(previous, settings) == true) {
@@ -150,9 +164,9 @@ internal class LiveAmpMixer(private val stems: AmpStems, private val block: Int)
                 }
             }
             val changing = transition < transitionFrames
-            if (amp != null || (changing && nextAmp != null)) dry.read(position, input, frames)
+            if (amp != null || (changing && nextAmp != null)) dry.read(source, input, frames)
             fun render(active: GuitarAmp?, buffer: FloatArray) {
-                if (active == null) original.read(position, buffer, frames)
+                if (active == null) original.read(source, buffer, frames)
                 else {
                     input.copyInto(buffer, endIndex = frames * 2)
                     active.process(buffer, frames, position, speed)
@@ -163,8 +177,8 @@ internal class LiveAmpMixer(private val stems: AmpStems, private val block: Int)
             for (frame in 0 until frames) {
                 val mix = if (changing) (transition + frame).coerceAtMost(transitionFrames).toFloat() / transitionFrames else 0f
                 val i = frame * 2
-                target[i] += outgoing[i] + if (changing) (incoming[i] - outgoing[i]) * mix else 0f
-                target[i + 1] += outgoing[i + 1] + if (changing) (incoming[i + 1] - outgoing[i + 1]) * mix else 0f
+                target[i] += level * (outgoing[i] + if (changing) (incoming[i] - outgoing[i]) * mix else 0f)
+                target[i + 1] += level * (outgoing[i + 1] + if (changing) (incoming[i + 1] - outgoing[i + 1]) * mix else 0f)
             }
             if (changing) {
                 transition = (transition + frames).coerceAtMost(transitionFrames)
@@ -177,6 +191,15 @@ internal class LiveAmpMixer(private val stems: AmpStems, private val block: Int)
         override fun close() {
             try { original.close() } finally { if (dry !== original) dry.close() }
         }
+    }
+
+    /** Adds a part that plays from the current position on. Its files stay the caller's. */
+    fun attach(part: AmpStems.Part) { tracks += PartMixer(part) }
+
+    fun detach(part: AmpStems.Part) {
+        val found = tracks.firstOrNull { it.part === part } ?: return
+        tracks.remove(found)
+        found.close()
     }
 
     fun seek(frame: Long, settings: Map<Int, GuitarAmpSettings>) {

@@ -34,6 +34,8 @@ internal data class MetronomeSettings(val bpm: Int? = null, val rhythm: Metronom
 internal interface MetronomeTimeMap {
     fun scoreAt(media: Double): Double
     fun mediaAt(score: Double): Double
+    /** Score times where the slope changes. A map without any is a constant offset. */
+    val anchors: DoubleArray get() = DoubleArray(0)
 
     companion object {
         fun offset(ms: Double): MetronomeTimeMap = object : MetronomeTimeMap {
@@ -53,6 +55,7 @@ internal class RecordingMetronomeMap(score: DoubleArray, media: DoubleArray) : M
     private val scorePoints = pairs.map { it.first }.toDoubleArray()
     private val mediaPoints = pairs.map { it.second }.toDoubleArray()
 
+    override val anchors get() = scorePoints
     override fun scoreAt(media: Double) = interpolate(media, mediaPoints, scorePoints)
     override fun mediaAt(score: Double) = interpolate(score, scorePoints, mediaPoints)
 

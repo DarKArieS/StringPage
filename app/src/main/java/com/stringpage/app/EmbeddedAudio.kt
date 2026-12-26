@@ -16,6 +16,8 @@ import java.io.IOException
 class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHandler {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var request = 0
+    @Volatile private var synthStartMs = 0.0
+    private var synth: PcmStem? = null
     private var engine: StemAudio? = null
     private var ready = false
     private var rate = 1.0
@@ -50,6 +52,34 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
         applyMetronome()
     }
 
+    /** Identifies this load, so an asynchronous result can tell that the recording has changed since. */
+    internal val generation get() = request
+
+    internal val sampleRateHz: Int? get() = if (ready) engine?.sampleRateHz else null
+
+    /**
+     * Mixes [stem] in beside the recording, or nothing when it is null. Its first frame sits at [startMs] on
+     * the score's media clock. This takes over the stem's file and deletes it once it is replaced or released.
+     */
+    internal fun setSynth(stem: PcmStem?, startMs: Double) {
+        val previous = synth
+        synth = stem
+        synthStartMs = startMs
+        applySynth()
+        if (previous != null && previous != stem) previous.file.delete()
+    }
+
+    private fun applySynth() {
+        val current = engine ?: return
+        if (!ready) return
+        val stem = synth
+        val rate = current.sampleRateHz
+        current.setExtra(stem?.let {
+            AmpStems.Part(null, it, level = { MixLevels.synthGain },
+                offsetFrames = { Math.round((recordingOffsetMs + synthStartMs) * rate / 1000.0) })
+        })
+    }
+
     private fun applyMetronome() {
         engine?.setMetronome(clickClock, clickVolume, { recordingOffsetMs.toDouble() },
             { metronomeEndMs ?: Double.POSITIVE_INFINITY })
@@ -79,7 +109,7 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
     }
 
     private fun open(pcm: File, onReady: () -> Unit) {
-        val next = StemAudio(RecordingPcm.stems(pcm), emptyMap(), busGain = { recordingGain }, audibleClock = true) { error ->
+        val next = StemAudio(RecordingPcm.stems(pcm) { recordingGain }, emptyMap(), busGain = { 1f }, audibleClock = true) { error ->
             ready = false
             failed(error)
         }
@@ -95,6 +125,7 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
             if (engine !== next) return@open
             ready = true
             applyMetronome()
+            applySynth()
             onReady()
         }
     }
@@ -130,6 +161,7 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
     fun release() {
         request++
         ready = false
+        synth?.file?.delete(); synth = null
         engine?.close(); engine = null
         clickClock = null
         metronomeEndMs = null

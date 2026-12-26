@@ -36,6 +36,7 @@ internal class StemAudio(
     private val sampleRate = stems.sampleRate
     private val samples = FloatArray(BLOCK * 2)
     private var mixer: LiveAmpMixer? = null
+    private var extra: AmpStems.Part? = null
     private var metronome: StemMetronome? = null
     private val limiter = busGain?.let { BusLimiter(stems.sampleRate) }
     private val timestamp = AudioTimestamp()
@@ -73,6 +74,7 @@ internal class StemAudio(
 
     val currentPositionMs: Double get() = ms(clock.get().frame)
     val completedLoops get() = clock.get().wraps
+    val sampleRateHz get() = sampleRate
     val firstCueMs get() = stems.firstCueMs
     val guitarTracks get() = stems.guitarTracks
     val syncOffsetMs get() = stems.syncOffsetMs
@@ -102,6 +104,13 @@ internal class StemAudio(
             volume = value
             command { track?.setVolume(value.toFloat()) }
         }
+
+    /** Mixes [part] in beside the stems from now on, or stops mixing it when [part] is null. */
+    fun setExtra(part: AmpStems.Part?) = command {
+        extra?.let { mixer?.detach(it) }
+        extra = part
+        part?.let { mixer?.attach(it) }
+    }
 
     fun setAmps(newSettings: Map<Int, GuitarAmpSettings>) { settings = newSettings.toMap() }
 
