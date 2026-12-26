@@ -302,6 +302,38 @@ class ReaderLayoutIntegrationTest {
         }
     }
 
+    @Test fun tappingALevelHeadingMutesAndRestoresThatSourceAndRecolorsTheHeading() {
+        val activity=instrument.startActivitySync(Intent(instrument.targetContext,MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+        try {
+            ui { activity.openUri(instrument.practiceScoreUri()) }
+            await("playable") { activity.findViewById<Button>(R.id.play_pause).isEnabled }
+            val api = ui { activity.findViewById<AlphaTabView>(R.id.score_view).api }
+            ui { api.masterVolume = 0.6 }
+            val master = activity.findViewById<TextView>(R.id.master_volume_heading)
+            val synth = activity.findViewById<TextView>(R.id.mix_synth_heading)
+            val live = ui { master.currentTextColor }
+            ui { master.performClick() }
+            assertEquals(0.0, ui { api.masterVolume }, 0.0)
+            assertNotEquals(live, ui { master.currentTextColor })
+            assertTrue(ui { master.isClickable })
+            ui { master.performClick() }
+            assertEquals(0.6, ui { api.masterVolume }, 0.0001)
+            assertEquals(live, ui { master.currentTextColor })
+            val synthLive = ui { synth.currentTextColor }
+            ui { synth.performClick() }
+            assertEquals(0f, MixLevels.synthGain, 0f)
+            assertNotEquals(synthLive, ui { synth.currentTextColor })
+            ui { synth.performClick() }
+            assertTrue(MixLevels.synthGain > 0f)
+            assertEquals(synthLive, ui { synth.currentTextColor })
+        } finally {
+            MixLevels.synthMuted = false
+            MixLevels.recordingMuted = false
+            activity.finish()
+        }
+    }
+
     @Test fun bookmarkAndLayoutPreferencesAreDocumentScopedAndFollowBarInsertions() {
         assertEquals(-1, ReaderDisplay.effectiveRows(8, 360, 1.0))
         assertEquals(8, ReaderDisplay.effectiveRows(8, 960, 1.0))

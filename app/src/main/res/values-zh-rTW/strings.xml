@@ -149,6 +149,9 @@
     <string name="mix_recording_level">原曲混音 %1$s dB</string>
     <string name="mix_recording_level_description">原曲混音音量，0 dB 為響度對齊後的基準</string>
     <string name="mix_synth_level">樂譜 MIDI 合成（GeneralUser GS）總音量 %1$s dB</string>
+    <string name="mix_mute_hint">點按靜音或恢復</string>
+    <string name="mix_state_muted">已靜音</string>
+    <string name="mix_state_on">發聲中</string>
     <string name="mix_synth_level_description">樂譜 MIDI 合成總音量，0 dB 為響度對齊後的基準</string>
     <string name="status_recording_synth_preparing">正在準備樂譜 MIDI 合成…</string>
     <string name="error_title_recording_synth">無法疊加樂譜 MIDI 合成</string>

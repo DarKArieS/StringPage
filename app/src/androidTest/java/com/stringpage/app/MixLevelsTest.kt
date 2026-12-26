@@ -42,6 +42,25 @@ class MixLevelsTest {
         assertEquals(0.97f, loud[0], 1e-5f)
     }
 
+    @Test fun mutingSilencesASourceWithoutLosingItsTrimAndRestoresIt() {
+        val before = MixLevels.synthGain
+        val recording = MixLevels.recordingGain(-16.0)
+        try {
+            MixLevels.synthMuted = true
+            MixLevels.recordingMuted = true
+            assertEquals(0f, MixLevels.synthGain)
+            assertEquals(0.0, MixLevels.recordingGain(-16.0), 0.0)
+            val block = FloatArray(200) { 0.5f }
+            BusLimiter(44100).process(block, 0, 100, MixLevels.synthGain)
+            assertTrue(block.all { it == 0f })
+        } finally {
+            MixLevels.synthMuted = false
+            MixLevels.recordingMuted = false
+        }
+        assertEquals(before, MixLevels.synthGain, 0f)
+        assertEquals(recording, MixLevels.recordingGain(-16.0), 0.0)
+    }
+
     @Test fun practiceClickPeaksNearFullScaleOnTheDownbeat() {
         val wave = MetronomeClick.wave(44100, 1.0)
         assertEquals(MetronomeClick.frames(44100, 1.0), wave.size)

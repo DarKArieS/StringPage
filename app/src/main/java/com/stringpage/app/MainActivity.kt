@@ -17,6 +17,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.Rect
 import android.media.AudioAttributes
@@ -239,6 +240,9 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var barCounter: TextView
     private var displayedBar = 0
     private lateinit var masterVolume: SeekBar
+    private lateinit var masterHeading: TextView
+    private var masterMuted = false
+    private var volumeBeforeMute = 1.0
     private lateinit var recordingLevel: View
     private lateinit var synthLevel: View
     private lateinit var fullScreen: Button
@@ -794,24 +798,34 @@ open class MainActivity : AppCompatActivity() {
         sound.addView(button(getString(R.string.mix_volume_and_mix)) { this@MainActivity.practice.show() }.apply {
             AppUi.iconButton(this, "mix", accent); gravity = Gravity.CENTER_VERTICAL
         }, LinearLayout.LayoutParams(-1, dp(48)))
-        sound.addView(sectionLabel(getString(R.string.mix_master_volume)))
+        masterHeading = sectionLabel(getString(R.string.mix_master_volume)).apply { id = R.id.master_volume_heading }
+        sound.addView(masterHeading)
         masterVolume = SeekBar(this).apply {
             id=R.id.master_volume
             max = 100; progress = 100; contentDescription = getString(R.string.mix_playback_volume)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(view: SeekBar?, value: Int, user: Boolean) { if (user) sheet.api.masterVolume = value / 100.0 }
+                override fun onProgressChanged(view: SeekBar?, value: Int, user: Boolean) {
+                    if (!user) return
+                    if (masterMuted) setMasterMuted(false)
+                    sheet.api.masterVolume = value / 100.0
+                }
                 override fun onStartTrackingTouch(view: SeekBar?) {}
                 override fun onStopTrackingTouch(view: SeekBar?) {}
             })
         }
         sound.addView(masterVolume, LinearLayout.LayoutParams(-1, dp(32)))
+        makeMuteToggle(masterHeading, masterVolume, { masterMuted }) { setMasterMuted(it) }
         recordingLevel = sound.addLevelSlider(R.string.mix_recording_level, R.string.mix_recording_level_description, R.id.mix_recording_level,
-            MixLevels.recordingRange, MixLevels.recordingDb) { db ->
+            MixLevels.recordingRange, MixLevels.recordingDb, R.id.mix_recording_heading,
+            isMuted = { MixLevels.recordingMuted },
+            setMuted = { MixLevels.recordingMuted = it; embedded.applyVolume() }) { db ->
             MixLevels.setRecordingDb(this, db)
             embedded.applyVolume()
         }
         synthLevel = sound.addLevelSlider(R.string.mix_synth_level, R.string.mix_synth_level_description, R.id.mix_synth_level,
-            MixLevels.synthRange, MixLevels.synthDb) { db -> MixLevels.setSynthDb(this, db) }
+            MixLevels.synthRange, MixLevels.synthDb, R.id.mix_synth_heading,
+            isMuted = { MixLevels.synthMuted },
+            setMuted = { MixLevels.synthMuted = it }) { db -> MixLevels.setSynthDb(this, db) }
         audioDetails = text(getString(R.string.reader_no_score), 11f, muted).apply { setLineSpacing(dp(3).toFloat(), 1f) }
         sound.addView(button(getString(R.string.audio_details)) { showAudioDetails() }.apply {
             AppUi.iconButton(this, "info", muted, 16)
@@ -925,16 +939,48 @@ open class MainActivity : AppCompatActivity() {
         typeface = AppUi.medium; setPadding(0, dp(14), 0, dp(7))
     }
 
+    /** Heading colour, strike-through and slider dimming that show whether a source is silenced. */
+    private fun showMute(heading: TextView, slider: View, muted: Boolean) {
+        heading.setTextColor(if (muted) this.muted else ink)
+        heading.paintFlags = if (muted) heading.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+            else heading.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+        heading.stateDescription = getString(if (muted) R.string.mix_state_muted else R.string.mix_state_on)
+        slider.alpha = if (muted) 0.4f else 1f
+    }
+
+    /** Makes [heading] a button that silences or restores one source. */
+    private fun makeMuteToggle(heading: TextView, slider: View, isMuted: () -> Boolean, setMuted: (Boolean) -> Unit) {
+        heading.minimumHeight = dp(44)
+        heading.setPadding(0, dp(6), 0, dp(2))
+        heading.isClickable = true
+        heading.tooltipText = getString(R.string.mix_mute_hint)
+        heading.setOnClickListener { setMuted(!isMuted()); showMute(heading, slider, isMuted()) }
+        showMute(heading, slider, isMuted())
+    }
+
+    /** Silences or restores the whole player. The slider keeps its position so unmuting returns to the same level. */
+    private fun setMasterMuted(muted: Boolean) {
+        if (masterMuted == muted) return
+        masterMuted = muted
+        if (muted) volumeBeforeMute = sheet.api.masterVolume
+        sheet.api.masterVolume = if (muted) 0.0 else volumeBeforeMute
+        if (::masterHeading.isInitialized) showMute(masterHeading, masterVolume, muted)
+    }
+
+    /** The volume the player should return to: the slider's, even while muted. */
+    private fun intendedMasterVolume() = if (masterMuted) volumeBeforeMute else sheet.api.masterVolume
+
     /** A trim slider in whole decibels, 0 dB being the loudness-aligned reference. */
     private fun LinearLayout.addLevelSlider(
-        title: Int, description: Int, viewId: Int, range: IntRange, initial: Int, changed: (Int) -> Unit
+        title: Int, description: Int, viewId: Int, range: IntRange, initial: Int, headingId: Int,
+        isMuted: () -> Boolean, setMuted: (Boolean) -> Unit, changed: (Int) -> Unit
     ): View {
         fun label(db: Int) = getString(title, if (db > 0) "+$db" else db.toString())
-        val heading = sectionLabel(label(initial))
+        val heading = sectionLabel(label(initial)).apply { id = headingId }
         val block = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
         addView(block, LinearLayout.LayoutParams(-1, -2))
         block.addView(heading)
-        block.addView(SeekBar(this@MainActivity).apply {
+        val slider = SeekBar(this@MainActivity).apply {
             id = viewId
             max = range.last - range.first; progress = initial - range.first
             contentDescription = getString(description)
@@ -943,12 +989,16 @@ open class MainActivity : AppCompatActivity() {
                     val db = value + range.first
                     heading.text = label(db)
                     stateDescription = label(db)
-                    if (user) changed(db)
+                    if (!user) return
+                    if (isMuted()) { setMuted(false); showMute(heading, this@apply, false) }
+                    changed(db)
                 }
                 override fun onStartTrackingTouch(view: SeekBar?) {}
                 override fun onStopTrackingTouch(view: SeekBar?) {}
             })
-        }, LinearLayout.LayoutParams(-1, dp(32)))
+        }
+        block.addView(slider, LinearLayout.LayoutParams(-1, dp(32)))
+        makeMuteToggle(heading, slider, isMuted, setMuted)
         return block
     }
     private fun numberField(label: String) = EditText(this).apply {
@@ -2321,6 +2371,8 @@ open class MainActivity : AppCompatActivity() {
             // Setting the range can synchronously report a seek. Mark the
             // whole operation in flight before any player setter can reenter.
             restoreRequestedTick=target
+            masterMuted = false
+            if (::masterHeading.isInitialized) showMute(masterHeading, masterVolume, false)
             sheet.api.masterVolume=session.masterVolume
             masterVolume.progress=(session.masterVolume*100).roundToInt()
             val range = session.loop?.let { saved ->
@@ -2382,7 +2434,7 @@ open class MainActivity : AppCompatActivity() {
             else -> "synth"
         },
             waiting?.tick ?: if(current) sheet.api.tickPosition else 0.0,currentSpeed,sheet.settings.display.scale,
-            sheet.settings.display.staveProfile.name,fullSheet,waiting?.masterVolume ?: if(current) sheet.api.masterVolume else 1.0,range,
+            sheet.settings.display.staveProfile.name,fullSheet,waiting?.masterVolume ?: if(current) intendedMasterVolume() else 1.0,range,
             requestedBarsPerLine, highlightMeasure, additionalTracks)
     }
 

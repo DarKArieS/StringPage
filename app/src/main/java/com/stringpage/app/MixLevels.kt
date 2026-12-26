@@ -28,9 +28,18 @@ internal object MixLevels {
     @Volatile var synthDb = 0
         private set
 
-    /** Linear synthesizer bus gain. Read on the audio threads for every block. */
+    /** Silences a source without moving its trim. Not saved: the next launch starts audible. */
+    @Volatile var recordingMuted = false
+    var synthMuted = false
+        set(value) { field = value; publishSynthGain() }
+
+    /** Linear synthesizer bus gain, 0 while muted. Read on the audio threads for every block. */
     @Volatile var synthGain = gain(SYNTH_MAKEUP_DB).toFloat()
         private set
+
+    private fun publishSynthGain() {
+        synthGain = if (synthMuted) 0f else gain(SYNTH_MAKEUP_DB + synthDb).toFloat()
+    }
 
     fun load(context: Context) {
         if (loaded) return
@@ -38,7 +47,7 @@ internal object MixLevels {
         val prefs = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         recordingDb = prefs.getInt("recordingDb", 0).coerceIn(recordingRange)
         synthDb = prefs.getInt("synthDb", 0).coerceIn(synthRange)
-        synthGain = gain(SYNTH_MAKEUP_DB + synthDb).toFloat()
+        publishSynthGain()
     }
 
     fun setRecordingDb(context: Context, db: Int) {
@@ -48,12 +57,13 @@ internal object MixLevels {
 
     fun setSynthDb(context: Context, db: Int) {
         synthDb = db.coerceIn(synthRange)
-        synthGain = gain(SYNTH_MAKEUP_DB + synthDb).toFloat()
+        publishSynthGain()
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putInt("synthDb", synthDb).apply()
     }
 
-    /** Linear recording gain after normalization and the user's trim. It may exceed 1.0. */
+    /** Linear recording gain after normalization and the user's trim, 0 while muted. It may exceed 1.0. */
     fun recordingGain(measuredLufs: Double?): Double {
+        if (recordingMuted) return 0.0
         val normalization = measuredLufs?.let { (RECORDING_TARGET_LUFS - it).coerceIn(-24.0, 12.0) } ?: UNMEASURED_RECORDING_DB
         return gain(normalization + recordingDb)
     }

@@ -45,6 +45,9 @@
     <item name="master_volume" type="id" />
     <item name="mix_recording_level" type="id" />
     <item name="mix_synth_level" type="id" />
+    <item name="master_volume_heading" type="id" />
+    <item name="mix_recording_heading" type="id" />
+    <item name="mix_synth_heading" type="id" />
     <item name="app_brand" type="id" />
     <item name="reader_library_toggle" type="id" />
     <item name="reader_practice_toggle" type="id" />
