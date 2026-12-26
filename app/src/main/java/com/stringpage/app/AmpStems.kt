@@ -75,11 +75,19 @@ internal data class PcmStem(val file: File, val frames: Long, val pcm16: Boolean
     companion object { const val FRAME_BYTES = 8 }
 }
 
+/**
+ * Stems that were rendered on a recording's clock instead of the score's: the stems' first frame sits at
+ * [startMs] on the score's media clock, and [tempos] are the tempos the recording has there, on that clock.
+ */
+internal class RecordingClock(val startMs: Double, val tempos: List<SourceBeatMap.Tempo>)
+
 /** Owns private, time-aligned stereo PCM. A null track denotes fixed accompaniment. */
 internal class AmpStems(
     val parts: List<Part>, val sampleRate: Int, val syncOffsetMs: Double,
     val firstCueMs: Double = 0.0, val headroom: Double = 0.86,
-    val beats: SourceBeatMap = SourceBeatMap(sampleRate),
+    beats: SourceBeatMap = SourceBeatMap(sampleRate),
+    /** Set for stems that are mixed in beside a recording rather than played on their own. */
+    val clock: RecordingClock? = null,
     /** A finished recording plays as it is. Rendered stems are soft-limited where they sum high. */
     val saturate: Boolean = true,
     /** Whether closing deletes the PCM files. A recording belongs to whoever loaded it. */
@@ -94,6 +102,9 @@ internal class AmpStems(
         val track: Int?, val original: PcmStem, val dry: PcmStem = original,
         val level: () -> Float = { 1f }, val offsetFrames: () -> Long = { 0L }, val liveFrames: (() -> Long)? = null
     )
+
+    /** Tempo-synced effects read this when an amp is built, so it can follow the clock the stems are played on. */
+    @Volatile var beats: SourceBeatMap = beats
 
     val frames = parts.maxOf { maxOf(it.original.frames, it.dry.frames) }
     val guitarTracks = parts.mapNotNull { it.track }.toSet()

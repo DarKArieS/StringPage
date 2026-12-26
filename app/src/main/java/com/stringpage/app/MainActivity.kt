@@ -108,6 +108,19 @@ open class MainActivity : AppCompatActivity() {
     private var preparedScoreTime: PreparedScoreTime? = null
     private var recordingMetronomeMap: MetronomeTimeMap? = null
     private var restoreAmpSource = false
+    /** What plays the score beside an embedded recording. */
+    private enum class ScoreVoice { GeneralUser, Amp, Factory }
+    private class FactoryRequest(
+        val performance: com.stringpage.app.rse.ScorePerformance,
+        val bindings: Map<FactoryScoreRenderer.Route, com.stringpage.app.rse.BankLibrary.Item>,
+        val muted: Set<Int>, val transposition: Int
+    )
+    private var scoreVoice = ScoreVoice.GeneralUser
+    private var lastFactory: FactoryRequest? = null
+    private var pendingFactoryPrompt = false
+    private var voiceKey: List<Any?>? = null
+    /** A recording plays and the score is mixed in beside it, rather than the recording or the score alone. */
+    private val recordingMixed get() = hasAudio && audioMode && !preparedMode
     private val recordingSynthDelegate = lazy {
         RecordingSynthOverlay(this, embedded, { preparing ->
             if (preparing) setReaderStatus(getString(R.string.status_recording_synth_preparing), prominent = true)
@@ -279,7 +292,7 @@ open class MainActivity : AppCompatActivity() {
         { editor.beginExternalChange() }, { modified = true; mixChanged = true; updateDocumentSubtitle() },
         { if (mixChanged) { editor.commitExternalChange(getString(R.string.edit_label_track_mix)); mixChanged = false; saveDraft() } },
         { getString(R.string.mix_embedded_note) },
-        { documentKey }, this::reloadTonePlayback, { liveAmp?.guitarTracks.orEmpty() }, this::chooseAmpSettings,
+        { documentKey }, this::reloadTonePlayback, { liveAmp?.guitarTracks ?: embedded.voiceGuitarTracks }, this::chooseAmpSettings,
         { editor.trackSlot(it) }, ::refreshMetronomeChrome) }
     private val editor by lazy { BasicScoreEditor(this, { score }, this::applyEditedScore, { sheet.settings }) }
     private val prefs by lazy { getSharedPreferences("library", MODE_PRIVATE) }
@@ -757,17 +770,6 @@ open class MainActivity : AppCompatActivity() {
         }
         sound.addLevelSlider(R.string.mix_synth_level, R.string.mix_synth_level_description, R.id.mix_synth_level,
             MixLevels.synthRange, MixLevels.synthDb) { db -> MixLevels.setSynthDb(this, db) }
-        sound.addView(CheckBox(this).apply {
-            id = R.id.mix_recording_synth
-            text = getString(R.string.mix_recording_synth)
-            contentDescription = getString(R.string.mix_recording_synth_description)
-            textSize = 13f; typeface = AppUi.medium; setTextColor(ink)
-            isChecked = MixLevels.recordingSynth
-            setOnCheckedChangeListener { _, on ->
-                MixLevels.setRecordingSynth(this@MainActivity, on)
-                updateRecordingSynth()
-            }
-        }, LinearLayout.LayoutParams(-1, dp(48)))
         audioDetails = text(getString(R.string.reader_no_score), 11f, muted).apply { setLineSpacing(dp(3).toFloat(), 1f) }
         sound.addView(button(getString(R.string.audio_details)) { showAudioDetails() }.apply {
             AppUi.iconButton(this, "info", muted, 16)
@@ -2004,8 +2006,10 @@ open class MainActivity : AppCompatActivity() {
                         if (retained.transientAmps.isNotEmpty()) ampSetup.restoreTransientSettings(retained.transientAmps)
                     }
                     hasAudio = (parsed.backingTrack?.rawAudioFile?.length ?: 0.0) > 0.0
-                    audioMode = hasAudio && (resume==null || resume.source=="embedded"); factoryMode = false
-                    restoreAmpSource = resume?.source == "amp"
+                    audioMode = hasAudio && resume?.source != "synth"; factoryMode = false
+                    scoreVoice = if (hasAudio && resume?.source == "amp") ScoreVoice.Amp else ScoreVoice.GeneralUser
+                    lastFactory = null; voiceKey = null; pendingFactoryPrompt = false
+                    restoreAmpSource = !hasAudio && resume?.source == "amp"
                     embedded.release(); embeddedReady = false; midiReady = false; preparedScoreTime = null
                     liveAmp?.close(); liveAmp = null
                     embeddedFile?.let(RecordingPcm::delete); embeddedFile = audioFile
@@ -2036,16 +2040,16 @@ open class MainActivity : AppCompatActivity() {
                     subtitle.text = listOf(parsed.artist, barCount(parsed.masterBars.length.toInt()), trackCount(parsed.tracks.length.toInt()))
                         .filter { it.isNotBlank() }.joinToString(" · ")
                     updateDocumentSubtitle()
-                    source.text = if (audioMode) getString(R.string.source_embedded) else getString(R.string.source_synth)
+                    source.text = sourceLabel()
                     val syncCount = parsed.masterBars.sumOf { it.syncPoints?.length?.toInt() ?: 0 }
                     setReaderStatus(when {
                         newDocument -> getString(R.string.status_new_document)
-                        resume?.source=="prepared" -> getString(R.string.status_resumed_prepared)
+                        resume?.source=="prepared" && !hasAudio -> getString(R.string.status_resumed_prepared)
                         audioMode && syncCount > 0 -> getString(R.string.status_embedded_synced, syncCount)
                         audioMode -> getString(R.string.status_embedded_unsynced)
                         hasAudio -> getString(R.string.status_synth_with_embedded)
                         else -> getString(R.string.status_no_embedded)
-                    }, prominent = resume?.source == "prepared")
+                    }, prominent = resume?.source == "prepared" && !hasAudio)
                     sheet.settings.player.playerMode = if (audioMode) PlayerMode.EnabledExternalMedia else PlayerMode.EnabledSynthesizer
                     sheet.api.updateSettings()
                     bindEmbeddedOutput()
@@ -2124,18 +2128,78 @@ open class MainActivity : AppCompatActivity() {
         recordingMetronomeMap = map
         embedded.setMetronome(practice.mediaMetronome(map), practice::mediaMetronomeVolume)
         updateLiveLoop()
-        updateRecordingSynth()
+        updateScoreVoice()
+        if (pendingFactoryPrompt) { pendingFactoryPrompt = false; chooseFactorySource() }
     }
 
-    /** Renders the score's MIDI against the recording's current sync points, or removes it when it is switched off. */
-    private fun updateRecordingSynth() {
+    private fun recordingClock(): MetronomeTimeMap? = if (recordingMixed && embeddedReady) recordingMetronomeMap else null
+
+    /**
+     * Renders the score in the chosen voice on the recording's clock and mixes it in, or removes it when the
+     * recording is not what plays. A render is repeated only when something it depends on has changed.
+     */
+    private fun updateScoreVoice() {
         val loaded = score
         val map = recordingMetronomeMap
-        if (MixLevels.recordingSynth && loaded != null && map != null && audioMode && !preparedMode && embeddedReady &&
-            preparedScoreTime != null) {
-            recordingSynth.start(loaded, sheet.settings, practice.snapshotTones(), map)
-        } else if (recordingSynthDelegate.isInitialized()) recordingSynth.stop()
+        val time = preparedScoreTime
+        if (loaded == null || map == null || time == null || !recordingMixed || !embeddedReady) {
+            voiceKey = null
+            if (recordingSynthDelegate.isInitialized()) recordingSynth.stop()
+            return
+        }
+        val key = listOf(scoreVoice, embedded.generation, System.identityHashCode(time), map.mediaAt(0.0),
+            map.anchors.toList(), map.anchors.map(map::mediaAt))
+        if (key == voiceKey) return
+        voiceKey = key
+        when (scoreVoice) {
+            ScoreVoice.GeneralUser -> recordingSynth.start(loaded, sheet.settings, practice.snapshotTones(), map)
+            ScoreVoice.Amp -> { if (recordingSynthDelegate.isInitialized()) recordingSynth.cancelRender(); prepareSynthAmp() }
+            ScoreVoice.Factory -> {
+                val request = lastFactory
+                if (request == null) { scoreVoice = ScoreVoice.GeneralUser; voiceKey = null; updateScoreVoice() }
+                else {
+                    if (recordingSynthDelegate.isInitialized()) recordingSynth.cancelRender()
+                    factorySetup.render(loaded, request.performance, request.bindings, request.muted, request.transposition)
+                }
+            }
+        }
+        source.text = sourceLabel()
     }
+
+    /** Mixes in stems that were prepared on the recording's clock. */
+    private fun acceptRecordingVoice(
+        expected: Score, stems: AmpStems, settings: Map<Int, GuitarAmpSettings>, factory: FactoryScoreRenderer.StemResult?
+    ) {
+        val rate = embedded.sampleRateHz
+        if (score !== expected || isDestroyed || !recordingMixed || !embeddedReady || rate == null) { stems.close(); return }
+        if (stems.sampleRate != rate) {
+            stems.close()
+            showError(getString(R.string.error_title_recording_synth), LocalizedException(R.string.error_recording_rate, rate))
+            return
+        }
+        if (recordingSynthDelegate.isInitialized()) recordingSynth.cancelRender()
+        embedded.clearSynth()
+        embedded.setAmps(settings)
+        embedded.addVoice(stems)
+        scoreVoice = if (factory == null) ScoreVoice.Amp else ScoreVoice.Factory
+        factoryNoteCount = factory?.noteCount ?: 0
+        source.text = sourceLabel()
+        setReaderStatus(if (factory != null) getString(R.string.status_factory_prepared, factory.noteCount)
+            else getString(R.string.status_amp_prepared, stems.guitarTracks.size))
+        refreshPanels()
+    }
+
+    private fun sourceLabel(): String = getString(when {
+        factoryMode -> R.string.source_factory
+        liveAmp != null -> R.string.source_amp
+        recordingMixed -> when (scoreVoice) {
+            ScoreVoice.Amp -> R.string.source_recording_amp
+            ScoreVoice.Factory -> R.string.source_recording_factory
+            ScoreVoice.GeneralUser -> R.string.source_recording_synth
+        }
+        audioMode -> R.string.source_embedded
+        else -> R.string.source_synth
+    })
 
     private fun updateLiveLoop() {
         val range = sheet.api.playbackRange?.takeIf { sheet.api.isLooping }
@@ -2230,6 +2294,7 @@ open class MainActivity : AppCompatActivity() {
         return ReaderSession(document,activeTrack,when {
             factoryMode -> "prepared"
             liveAmp != null -> "amp"
+            recordingMixed && scoreVoice == ScoreVoice.Amp -> "amp"
             audioMode -> "embedded"
             else -> "synth"
         },
@@ -2258,7 +2323,8 @@ open class MainActivity : AppCompatActivity() {
             loading = preparing
             loadingIndicator.visibility = if (preparing) View.VISIBLE else View.GONE
             setControlsReady(!preparing && score != null && sheet.api.isReadyForPlayback && (!audioMode || embeddedReady))
-        }, { bankLibrary.show() }, this::acceptFactoryAudio, { ampSetup.settingsFor(it, documentKey) }) }
+        }, { bankLibrary.show() }, this::acceptFactoryAudio, { ampSetup.settingsFor(it, documentKey) }, ::recordingClock,
+        { performance, bindings, muted, transposition -> lastFactory = FactoryRequest(performance, bindings, muted, transposition) }) }
     private val factorySetup by factorySetupDelegate
 
     private val ampSetupDelegate = lazy {
@@ -2266,13 +2332,15 @@ open class MainActivity : AppCompatActivity() {
             loading = preparing
             loadingIndicator.visibility = if (preparing) View.VISIBLE else View.GONE
             setControlsReady(!preparing && score != null && sheet.api.isReadyForPlayback && (!audioMode || embeddedReady))
-        }, this::applyLiveAmps, this::acceptAmpAudio, { editor.trackSlot(it) })
+        }, this::applyLiveAmps, this::acceptAmpAudio, { editor.trackSlot(it) }, ::recordingClock, { embedded.sampleRateHz ?: 44100 })
     }
     private val ampSetup by ampSetupDelegate
 
     internal fun applyLiveAmps(values: Map<Int, GuitarAmpSettings>): Boolean {
-        val amp = liveAmp ?: return false
-        amp.setAmps(values)
+        val amp = liveAmp
+        if (amp != null) { amp.setAmps(values); return true }
+        if (!recordingMixed || scoreVoice != ScoreVoice.Amp || embedded.voiceGuitarTracks.isEmpty()) return false
+        embedded.setAmps(values)
         return true
     }
 
@@ -2280,7 +2348,7 @@ open class MainActivity : AppCompatActivity() {
         val loaded = score ?: return
         if (!practice.canChooseTone(index)) return
         ampSetup.show(loaded, documentKey, index, sheet.settings, practice.snapshotTones(),
-            practice.snapshot().transposition, liveAmp != null)
+            practice.snapshot().transposition, liveAmp != null || (recordingMixed && scoreVoice == ScoreVoice.Amp))
     }
 
     private fun prepareSynthAmp() {
@@ -2296,6 +2364,7 @@ open class MainActivity : AppCompatActivity() {
     private fun acceptLiveAudio(
         expected: Score, stems: AmpStems, settings: Map<Int, GuitarAmpSettings>, factory: FactoryScoreRenderer.StemResult?
     ) {
+        if (stems.clock != null) { acceptRecordingVoice(expected, stems, settings, factory); return }
         if (score !== expected || isDestroyed) { stems.close(); return }
         closeRecordingAlignment()
         val api = sheet.api
@@ -2463,8 +2532,9 @@ open class MainActivity : AppCompatActivity() {
             hasAudio = raw != null
             audioMode = hasAudio
             factoryMode = false
+            scoreVoice = ScoreVoice.GeneralUser; lastFactory = null; voiceKey = null
             trainer.stop()
-            source.text = if (audioMode) getString(R.string.source_embedded) else getString(R.string.source_synth)
+            source.text = sourceLabel()
             sheet.settings.player.playerMode = if (audioMode) PlayerMode.EnabledExternalMedia else PlayerMode.EnabledSynthesizer
         }
         pendingReaderSession = checkpoint?.copy(
@@ -3150,28 +3220,54 @@ open class MainActivity : AppCompatActivity() {
 
     private fun chooseSource() {
         val loaded = score ?: return
+        val hasAmp = loaded.tracks.any(GuitarTone::supports)
         val options = buildList {
-            if (hasAudio) add(getString(R.string.source_option_embedded))
             add(getString(R.string.source_option_synth))
-            if (loaded.tracks.any(GuitarTone::supports)) add(getString(R.string.source_option_amp))
+            if (hasAmp) add(getString(R.string.source_option_amp))
             add(getString(R.string.source_option_factory))
         }
-        val ampOption = if (loaded.tracks.any(GuitarTone::supports)) options.lastIndex - 1 else -1
+        val ampOption = if (hasAmp) options.lastIndex - 1 else -1
         val selected = when {
             factoryMode -> options.lastIndex
             liveAmp != null -> ampOption
-            hasAudio && !audioMode -> 1
+            recordingMixed -> when (scoreVoice) {
+                ScoreVoice.Factory -> options.lastIndex
+                ScoreVoice.Amp -> ampOption
+                ScoreVoice.GeneralUser -> 0
+            }
             else -> 0
         }
         AlertDialog.Builder(this).setTitle(getString(R.string.source_choose_title))
             .setSingleChoiceItems(options.toTypedArray(), selected) { dialog, which ->
                 dialog.dismiss()
-                when (which) {
-                    options.lastIndex -> chooseFactorySource()
-                    ampOption -> if (liveAmp == null || factoryMode) prepareSynthAmp()
-                    else -> switchSource(hasAudio && which == 0)
+                when {
+                    hasAudio -> chooseVoice(when (which) {
+                        options.lastIndex -> ScoreVoice.Factory
+                        ampOption -> ScoreVoice.Amp
+                        else -> ScoreVoice.GeneralUser
+                    })
+                    which == options.lastIndex -> chooseFactorySource()
+                    which == ampOption -> if (liveAmp == null || factoryMode) prepareSynthAmp()
+                    else -> switchSource(false)
                 }
             }.setNeutralButton(getString(R.string.source_bank_library)) { _, _ -> bankLibrary.show() }.setNegativeButton(getString(R.string.common_close), null).show()
+    }
+
+    /** With a recording, the sources are voices for the score beside it, so choosing one brings the recording back. */
+    private fun chooseVoice(voice: ScoreVoice) {
+        if (!recordingMixed) {
+            // The sources prepared from this point on need the recording's clock, so wait until it is ready again.
+            pendingFactoryPrompt = voice == ScoreVoice.Factory
+            scoreVoice = if (voice == ScoreVoice.Amp) ScoreVoice.Amp else ScoreVoice.GeneralUser
+            switchSource(true)
+            return
+        }
+        if (voice == ScoreVoice.Factory) { chooseFactorySource(); return }
+        if (voice == scoreVoice) return
+        scoreVoice = voice
+        if (voice == ScoreVoice.GeneralUser && ampSetupDelegate.isInitialized()) ampSetup.cancel()
+        voiceKey = null
+        updateScoreVoice()
     }
 
     internal fun switchSource(useEmbedded: Boolean) {
@@ -3198,7 +3294,8 @@ open class MainActivity : AppCompatActivity() {
         if (audioMode) embeddedFile?.let { prepareEmbedded(it) }
         else { embedded.release(); embeddedReady = false }
         sheet.api.render()
-        source.text = if (audioMode) getString(R.string.source_embedded) else getString(R.string.source_synth)
+        voiceKey = null
+        source.text = sourceLabel()
         setReaderStatus(if (audioMode) getString(R.string.status_playing_embedded) else getString(R.string.status_playing_synth))
         refreshPanels()
     }

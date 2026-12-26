@@ -150,8 +150,6 @@
     <string name="mix_recording_level_description">原曲混音音量，0 dB 為響度對齊後的基準</string>
     <string name="mix_synth_level">樂譜 MIDI 合成（GeneralUser GS）總音量 %1$s dB</string>
     <string name="mix_synth_level_description">樂譜 MIDI 合成總音量，0 dB 為響度對齊後的基準</string>
-    <string name="mix_recording_synth">內嵌原曲同時播放樂譜 MIDI 合成</string>
-    <string name="mix_recording_synth_description">播放內嵌原曲時，把樂譜的 MIDI 合成依錄音的同步點疊加進去</string>
     <string name="status_recording_synth_preparing">正在準備樂譜 MIDI 合成…</string>
     <string name="error_title_recording_synth">無法疊加樂譜 MIDI 合成</string>
     <string name="audio_details">音訊詳情</string>
@@ -220,6 +218,10 @@
     <string name="new_score_tempo_error">請輸入 20–400。</string>
     <string name="status_reading_score">正在讀取譜面、內嵌音訊和同步點…</string>
     <string name="source_embedded">內嵌原曲</string>
+    <string name="source_recording_synth">原曲＋合成</string>
+    <string name="source_recording_amp">原曲＋音箱</string>
+    <string name="source_recording_factory">原曲＋取樣</string>
+    <string name="error_recording_rate">這份原曲的取樣率是 %1$d Hz，而準備好的音源是 44100 Hz，無法混音。</string>
     <string name="source_synth">合成音源</string>
     <string name="status_new_document">點按休止符即可輸入音符。</string>
     <string name="status_resumed_prepared">已恢復練習設定；取樣音訊需重新準備。</string>
@@ -292,7 +294,6 @@
     <string name="export_choose_location">選擇儲存位置</string>
     <string name="export_wav_notes">按譜面原始速度渲染完整樂曲，套用聲部音色、混音與已啟用的吉他效果。輸出為 44.1 kHz、16 位立體聲 WAV。</string>
     <string name="playback_focus_denied">目前無法獲得音訊播放權限，請稍後重試。</string>
-    <string name="source_option_embedded">內嵌原曲 / 伴奏</string>
     <string name="source_option_synth">按譜合成 · GeneralUser GS</string>
     <string name="source_option_amp">按譜合成 · 吉他音箱</string>
     <string name="source_option_factory">原廠取樣 · 按譜播放</string>

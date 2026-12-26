@@ -16,10 +16,17 @@ import java.io.IOException
 class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHandler {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var request = 0
-    private class SynthSegment(val stem: PcmStem, val startMs: Double, val frames: () -> Long) {
+    /** A rendered stem of the score. [track] is set for a guitar stem that goes through that track's amp. */
+    private class SynthSegment(
+        val track: Int?, val stem: PcmStem, val dry: PcmStem, val startMs: Double, val frames: (() -> Long)?
+    ) {
         var part: AmpStems.Part? = null
+        fun files() = listOf(stem.file, dry.file).distinct()
     }
     private val synth = ArrayList<SynthSegment>()
+    private var engineStems: AmpStems? = null
+    private var amps = emptyMap<Int, GuitarAmpSettings>()
+    private var voiceTempos = emptyList<SourceBeatMap.Tempo>()
     private var engine: StemAudio? = null
     private var ready = false
     private var rate = 1.0
@@ -68,23 +75,45 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
      * over the stem's file and deletes it when the synthesizer is cleared or the recording is released.
      */
     internal fun addSynth(stem: PcmStem, startMs: Double, frames: () -> Long) {
-        synth += SynthSegment(stem, startMs, frames)
+        synth += SynthSegment(null, stem, stem, startMs, frames)
         applySynth()
+    }
+
+    /** Mixes in stems that were rendered on the recording's clock. This takes over their files. */
+    internal fun addVoice(stems: AmpStems) {
+        val clock = checkNotNull(stems.clock) { "The stems were not rendered on a recording's clock" }
+        stems.parts.forEach { synth += SynthSegment(it.track, it.original, it.dry, clock.startMs, null) }
+        voiceTempos = clock.tempos
+        applySynth()
+    }
+
+    /** The tracks of the stems from [addVoice] that have an amp of their own. */
+    internal val voiceGuitarTracks: Set<Int> get() = synth.mapNotNull { it.track }.toSet()
+
+    /** The guitar amps of the stems from [addVoice], by track. */
+    internal fun setAmps(values: Map<Int, GuitarAmpSettings>) {
+        amps = values
+        engine?.setAmps(values)
     }
 
     internal fun clearSynth() {
         val old = synth.toList()
         synth.clear()
+        voiceTempos = emptyList()
         applySynth()
-        old.forEach { it.stem.file.delete() }
+        old.flatMap { it.files() }.distinct().forEach { it.delete() }
     }
 
     private fun applySynth() {
         val current = engine ?: return
         if (!ready) return
         val rate = current.sampleRateHz
+        // Tempo-synced effects follow the recording, so their beats are counted on its clock.
+        engineStems?.beats = if (voiceTempos.isEmpty()) SourceBeatMap(rate)
+            else SourceBeatMap(rate, voiceTempos.map { SourceBeatMap.Tempo(it.timeMs + recordingOffsetMs, it.bpm) })
+        current.setAmps(amps)
         current.setExtras(synth.map { segment ->
-            segment.part ?: AmpStems.Part(null, segment.stem, level = { MixLevels.synthGain },
+            segment.part ?: AmpStems.Part(segment.track, segment.stem, segment.dry, level = { MixLevels.synthGain },
                 offsetFrames = { Math.round((recordingOffsetMs + segment.startMs) * rate / 1000.0) },
                 liveFrames = segment.frames).also { segment.part = it }
         })
@@ -119,7 +148,9 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
     }
 
     private fun open(pcm: File, onReady: () -> Unit) {
-        val next = StemAudio(RecordingPcm.stems(pcm) { recordingGain }, emptyMap(), busGain = { 1f }, audibleClock = true) { error ->
+        val stems = RecordingPcm.stems(pcm) { recordingGain }
+        engineStems = stems
+        val next = StemAudio(stems, emptyMap(), busGain = { 1f }, audibleClock = true) { error ->
             ready = false
             failed(error)
         }
@@ -171,7 +202,7 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
     fun release() {
         request++
         ready = false
-        synth.forEach { it.stem.file.delete() }; synth.clear()
+        synth.flatMap { it.files() }.distinct().forEach { it.delete() }; synth.clear(); voiceTempos = emptyList(); amps = emptyMap(); engineStems = null
         engine?.close(); engine = null
         clickClock = null
         metronomeEndMs = null

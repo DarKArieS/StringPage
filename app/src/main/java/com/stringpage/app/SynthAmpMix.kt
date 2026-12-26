@@ -34,12 +34,27 @@ internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArr
     fun prepare(
         score: Score, settings: Settings, tones: List<GuitarTone>, transpose: Int,
         cancelled: () -> Boolean, effectTracks: Set<Int>?, progress: (Int) -> Unit
+    ): AmpStems = prepare(score, settings, tones, transpose, cancelled, effectTracks, null, SAMPLE_RATE, progress)
+
+    /**
+     * The same stems rendered on a recording's clock: each bar lasts as long as [map] says it does in the
+     * recording, so they can be mixed in beside it. [AmpStems.clock] says where they sit.
+     */
+    fun prepareOnRecording(
+        score: Score, settings: Settings, tones: List<GuitarTone>, transpose: Int, map: MetronomeTimeMap,
+        sampleRate: Int, cancelled: () -> Boolean, progress: (Int) -> Unit
+    ): AmpStems = prepare(score, settings, tones, transpose, cancelled, null, map, sampleRate, progress)
+
+    private fun prepare(
+        score: Score, settings: Settings, tones: List<GuitarTone>, transpose: Int,
+        cancelled: () -> Boolean, effectTracks: Set<Int>?, map: MetronomeTimeMap?, sampleRate: Int, progress: (Int) -> Unit
     ): AmpStems {
         fun checkActive() = check(!cancelled() && !Thread.currentThread().isInterrupted) { appString(R.string.error_preparation_cancelled) }
         val (midi, router, pitches, timing, audible) = source(score, settings, tones, ::checkActive)
         val guitars = audible.filter { router.canChooseTone(it) && (effectTracks == null || it in effectTracks) }
         val accompaniment = audible - guitars.toSet()
         val firstCue = timing.timeAt(midi.tickShift)
+        val warped = map?.let(timing::warpedTempos)
         val stemCount = guitars.size * 2 + if (accompaniment.isEmpty()) 0 else 1
         val files = ArrayList<File>()
         var totalFrames = 0L
@@ -49,7 +64,7 @@ internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArr
             fun render(slots: Set<Int>, cleanDry: Boolean): PcmStem {
                 checkActive()
                 val file = File.createTempFile("amp-dry-", ".pcm", directory).also(files::add)
-                val stem = writeStem(selectMidi(midi, slots, cleanDry), pitches, transpose, file) { frames ->
+                val stem = writeStem(selectMidi(midi, slots, cleanDry, warped), pitches, transpose, file, sampleRate) { frames ->
                     checkActive()
                     require(totalFrames + frames <= maximumFrames) { appString(R.string.error_amp_no_space) }
                 }
@@ -63,8 +78,12 @@ internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArr
             }.toMutableList()
             if (accompaniment.isNotEmpty()) parts += AmpStems.Part(null, render(accompaniment, false))
             // The audio exporter and alphaTab's reader use the same shifted MIDI.
-            return AmpStems(parts, SAMPLE_RATE, syncOffsetMs = 0.0, firstCueMs = firstCue,
+            if (map == null || warped == null) return AmpStems(parts, SAMPLE_RATE, syncOffsetMs = 0.0, firstCueMs = firstCue,
                 beats = timing.beatMap(SAMPLE_RATE)).also { success = true }
+            val clock = RecordingClock(map.mediaAt(0.0), warped.map {
+                SourceBeatMap.Tempo(map.mediaAt(timing.timeAt(it.tick)), it.beatsPerMinute)
+            })
+            return AmpStems(parts, sampleRate, syncOffsetMs = 0.0, clock = clock).also { success = true }
         } finally { if (!success) files.forEach { it.delete() } }
     }
 

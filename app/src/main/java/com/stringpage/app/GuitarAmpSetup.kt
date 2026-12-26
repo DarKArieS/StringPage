@@ -24,7 +24,11 @@ internal class GuitarAmpSetup(
     private val busy: (Boolean) -> Unit,
     private val applyLive: (Map<Int, GuitarAmpSettings>) -> Boolean,
     private val ready: (Score, AmpStems, Map<Int, GuitarAmpSettings>) -> Unit,
-    private val trackSlot: (Int) -> Int
+    private val trackSlot: (Int) -> Int,
+    /** The recording's clock when the stems are to be mixed in beside a recording, read when a render starts. */
+    private val recordingClock: () -> MetronomeTimeMap? = { null },
+    /** The sample rate of the recording the stems go beside; they are rendered at the rate it plays at. */
+    private val recordingRate: () -> Int = { 44100 }
 ) : Closeable {
     private val worker = Executors.newSingleThreadExecutor()
     private val mixer = SynthAmpMix(activity.cacheDir) { SoundFontAsset.read(activity.assets.open("sonivox.sf2")) }
@@ -173,6 +177,8 @@ internal class GuitarAmpSetup(
         cancel()
         val flag = AtomicBoolean(false)
         active = flag
+        val map = recordingClock()
+        val rate = recordingRate()
         val content = column()
         val note = caption(activity.getString(R.string.amp_preparing_stems)).also(content::addView)
         val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal)
@@ -182,7 +188,7 @@ internal class GuitarAmpSetup(
             .setCancelable(false).setNegativeButton(activity.getString(R.string.common_cancel)) { _, _ -> cancel() }.show()
         worker.execute {
             try {
-                val result = mixer.prepare(score, settings, tones, transpose, flag::get) { percent ->
+                val report = { percent: Int ->
                     activity.runOnUiThread {
                         if (active === flag && !flag.get() && !closed) {
                             note.text = activity.getString(R.string.amp_preparing_percent, percent)
@@ -190,6 +196,8 @@ internal class GuitarAmpSetup(
                         }
                     }
                 }
+                val result = if (map == null) mixer.prepare(score, settings, tones, transpose, flag::get, report)
+                    else mixer.prepareOnRecording(score, settings, tones, transpose, map, rate, flag::get, report)
                 activity.runOnUiThread {
                     if (closed || active !== flag || flag.get() || !isCurrent(score)) {
                         result.close()

@@ -7,6 +7,7 @@ import com.stringpage.app.GuitarAmp
 import com.stringpage.app.GuitarAmpSettings
 import com.stringpage.app.AmpStems
 import com.stringpage.app.PcmStem
+import com.stringpage.app.RecordingClock
 import com.stringpage.app.SourceBeatMap
 import java.io.File
 import java.io.RandomAccessFile
@@ -87,7 +88,9 @@ object FactoryScoreRenderer {
     internal fun prepareStems(
         performance: ScorePerformance, bindings: Map<Route, BankLibrary.Item>, directory: File,
         mutedTracks: Set<Int>, transposition: Int, guitarTracks: Set<Int>,
-        cancelled: () -> Boolean = { false }, progress: (Int) -> Unit = {}
+        cancelled: () -> Boolean = { false }, progress: (Int) -> Unit = {},
+        /** Set when [performance] is on a recording's clock, so the stems can be mixed in beside it. */
+        clock: RecordingClock? = null
     ): StemResult {
         val audible = performance.notes.filter { it.track !in mutedTracks && it.velocity > 0 }.map { it.track }.toSet()
         val guitars = audible.intersect(guitarTracks)
@@ -111,7 +114,7 @@ object FactoryScoreRenderer {
             val parts = writers.map { (slot, writer) -> AmpStems.Part(slot, writer.stem()) }
             while (writers.isNotEmpty()) writers.remove(writers.keys.first())?.close()
             val stems = AmpStems(parts, SAMPLE_RATE, performance.rseSyncOffsetMs, performance.rseFirstCueMs, headroom = 1.0,
-                beats = beatMap(performance))
+                beats = beatMap(performance), clock = clock)
             return StemResult(stems, stats.noteCount, stats.substitutions).also { success = true }
         } finally {
             writers.values.forEach { runCatching { it.close() } }

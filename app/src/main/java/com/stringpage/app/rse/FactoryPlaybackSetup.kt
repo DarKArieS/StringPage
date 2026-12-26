@@ -14,6 +14,9 @@ import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import com.stringpage.app.GuitarAmpSettings
+import com.stringpage.app.MetronomeTimeMap
+import com.stringpage.app.RecordingClock
+import com.stringpage.app.SourceBeatMap
 import com.stringpage.app.R
 import com.stringpage.app.userMessage
 import com.stringpage.app.GuitarTone
@@ -28,7 +31,11 @@ internal class FactoryPlaybackSetup(
     private val busy: (Boolean) -> Unit,
     private val openLibrary: () -> Unit,
     private val ready: (Score, FactoryScoreRenderer.StemResult) -> Unit,
-    private val ampsFor: (Score) -> Map<Int, GuitarAmpSettings> = { emptyMap() }
+    private val ampsFor: (Score) -> Map<Int, GuitarAmpSettings> = { emptyMap() },
+    /** The recording's clock when the stems are to be mixed in beside a recording, read when a render starts. */
+    private val recordingClock: () -> MetronomeTimeMap? = { null },
+    /** Told what each render was asked for, so it can be repeated when the recording's sync changes. */
+    private val rendering: (ScorePerformance, Map<FactoryScoreRenderer.Route, BankLibrary.Item>, Set<Int>, Int) -> Unit = { _, _, _, _ -> }
 ) {
     private val worker = Executors.newSingleThreadExecutor()
     private val prefs = activity.getSharedPreferences("factory-routes", 0)
@@ -135,6 +142,8 @@ internal class FactoryPlaybackSetup(
         mutedTracks: Set<Int>, transposition: Int) {
         cancel()
         val flag = AtomicBoolean(false); active = flag; busy(true)
+        val map = recordingClock()
+        rendering(performance, bindings, mutedTracks, transposition)
         val form = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(40,24,40,24) }
         val caption = TextView(activity).apply { text = activity.getString(R.string.factory_reading_samples) }; form.addView(caption)
         val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }; form.addView(progress)
@@ -143,10 +152,15 @@ internal class FactoryPlaybackSetup(
         val guitars = score.tracks.withIndex().filter { GuitarTone.supports(it.value) }.map { it.index }.toSet()
         worker.execute {
             try {
-                val result = FactoryScoreRenderer.prepareStems(performance, bindings, activity.cacheDir, mutedTracks, transposition, guitars,
-                    { flag.get() }) { percentage -> ui { if (active === flag && !flag.get()) {
+                val timed = map?.let(performance::warped) ?: performance
+                val clock = map?.let { m ->
+                    val start = m.mediaAt(0.0)
+                    RecordingClock(start, timed.tempos.map { SourceBeatMap.Tempo(it.timeMs + start, it.bpm) })
+                }
+                val result = FactoryScoreRenderer.prepareStems(timed, bindings, activity.cacheDir, mutedTracks, transposition, guitars,
+                    { flag.get() }, { percentage -> ui { if (active === flag && !flag.get()) {
                         caption.text = activity.getString(R.string.amp_preparing_percent, percentage); progress.progress = percentage
-                    } } }
+                    } } }, clock)
                 activity.runOnUiThread {
                     if (closed || activity.isFinishing || flag.get() || active !== flag || !isCurrent(score)) {
                         result.stems.close()

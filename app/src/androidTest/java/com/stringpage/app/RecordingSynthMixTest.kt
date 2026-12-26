@@ -167,6 +167,79 @@ class RecordingSynthMixTest {
         } finally { rendered.forEach { it.stem.file.delete() } }
     }
 
+    @Test fun aPerformanceOnTheRecordingsClockSoundsWhereTheMapSaysItDoes() {
+        val settings = Settings()
+        val score = ScoreLoader.loadScoreFromBytes(Uint8Array(instrument.practiceScoreBytes().asUByteArray()), settings)
+        val performance = com.stringpage.app.rse.ScorePerformance.compile(score, settings)
+        val end = performance.durationMs
+        val map = RecordingMetronomeMap(doubleArrayOf(0.0, end / 2, end), doubleArrayOf(400.0, end / 2 + 900.0, end * 0.9 + 400.0))
+        val warped = performance.warped(map)
+        val start = map.mediaAt(0.0)
+        assertEquals(map.mediaAt(end) - start, warped.durationMs, 0.05)
+        assertEquals(performance.notes.size, warped.notes.size)
+        for ((before, after) in performance.notes.zip(warped.notes).filterIndexed { i, _ -> i % 7 == 0 }) {
+            assertEquals(map.mediaAt(before.startMs) - start, after.startMs, 0.05)
+            assertEquals(map.mediaAt(before.endMs) - start, after.endMs, 0.05)
+            assertEquals(before.startTick, after.startTick, 0.0)
+        }
+        for ((before, after) in performance.controls.zip(warped.controls).filterIndexed { i, _ -> i % 11 == 0 }) {
+            assertEquals(map.mediaAt(before.timeMs) - start, after.timeMs, 0.05)
+        }
+    }
+
+    @Test fun amplifierStemsOnTheRecordingsClockCarryItsStartAndTempos() {
+        val (mixer) = renderer()
+        val settings = Settings()
+        val score = ScoreLoader.loadScoreFromBytes(Uint8Array(instrument.practiceScoreBytes().asUByteArray()), settings)
+        val map = RecordingMetronomeMap(doubleArrayOf(0.0, 1_000_000.0), doubleArrayOf(300.0, 1_000_300.0))
+        val slow = RecordingMetronomeMap(doubleArrayOf(0.0, 1_000_000.0), doubleArrayOf(300.0, 2_000_300.0))
+        var normal: AmpStems? = null
+        var halved: AmpStems? = null
+        try {
+            normal = mixer.prepareOnRecording(score, settings, emptyList(), 0, map, 44100, { false }) { }
+            halved = mixer.prepareOnRecording(score, settings, emptyList(), 0, slow, 44100, { false }) { }
+            val clock = checkNotNull(normal.clock)
+            assertEquals(300.0, clock.startMs, 1e-6)
+            assertTrue(clock.tempos.isNotEmpty())
+            val ratio = halved.frames.toDouble() / normal.frames
+            assertTrue("A recording half as fast needs about twice the audio: $ratio", ratio in 1.75..2.05)
+            assertEquals(44100, normal.sampleRate)
+        } finally { normal?.close(); halved?.close() }
+    }
+
+    @Test fun anEmbeddedRecordingTakesOverARenderedVoiceAndDeletesItWhenCleared() {
+        val wav = File.createTempFile("voice-", ".wav", instrument.targetContext.cacheDir)
+        val original = File.createTempFile("voice-original-", ".pcm", instrument.targetContext.cacheDir)
+        val dry = File.createTempFile("voice-dry-", ".pcm", instrument.targetContext.cacheDir)
+        val samples = 16000 * 3
+        wav.writeBytes(ByteBuffer.allocate(44 + samples * 2).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray()).putInt(36 + samples * 2).put("WAVEfmt ".toByteArray()).putInt(16)
+                .putShort(1).putShort(1).putInt(16000).putInt(32000).putShort(2).putShort(16)
+                .put("data".toByteArray()).putInt(samples * 2)
+        }.array())
+        val loud = PcmStem.Writer(original).use { it.write(FloatArray(16000 * 2) { 0.1f }, 16000); it.stem() }
+        val clean = PcmStem.Writer(dry).use { it.write(FloatArray(16000 * 2) { 0.1f }, 16000); it.stem() }
+        val ready = AtomicBoolean(false)
+        val error = AtomicReference<Throwable>()
+        val audio = EmbeddedAudio { error.set(it) }
+        try {
+            instrument.runOnMainSync { audio.load(wav) { ready.set(true) } }
+            val deadline = SystemClock.uptimeMillis() + 10000
+            while (!ready.get() && error.get() == null && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(20)
+            assertTrue(ready.get()); assertNull(error.get())
+            val stems = AmpStems(listOf(AmpStems.Part(2, loud, clean)), 16000, 0.0,
+                clock = RecordingClock(50.0, listOf(SourceBeatMap.Tempo(50.0, 120.0))))
+            instrument.runOnMainSync { audio.setAmps(emptyMap()); audio.addVoice(stems) }
+            assertEquals(setOf(2), audio.voiceGuitarTracks)
+            instrument.runOnMainSync { audio.play() }
+            SystemClock.sleep(300)
+            assertNull(error.get())
+            instrument.runOnMainSync { audio.clearSynth() }
+            assertFalse("Clearing the voice deletes its files", original.exists() || dry.exists())
+            assertTrue(audio.voiceGuitarTracks.isEmpty())
+        } finally { instrument.runOnMainSync { audio.release() }; RecordingPcm.delete(wav); original.delete(); dry.delete() }
+    }
+
     @Test fun anEmbeddedRecordingPlaysWithTheSynthesizerAttachedAndDeletesItWhenReleased() {
         val wav = File.createTempFile("overlay-", ".wav", instrument.targetContext.cacheDir)
         val extra = File.createTempFile("overlay-synth-", ".pcm", instrument.targetContext.cacheDir)

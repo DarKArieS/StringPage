@@ -59,6 +59,13 @@ internal class RecordingSynthOverlay(
         }
     }
 
+    /** Stops a render that is under way, but keeps what is mixed in. */
+    fun cancelRender() {
+        cancel?.set(true)
+        if (cancel != null) status(false)
+        cancel = null
+    }
+
     /** Stops mixing the synthesizer and drops what it rendered. */
     fun stop() {
         cancel?.set(true)

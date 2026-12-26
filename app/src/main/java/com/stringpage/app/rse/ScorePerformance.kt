@@ -35,6 +35,36 @@ class ScorePerformance internal constructor(
     data class TempoPoint(val tick: Double, val timeMs: Double, val bpm: Double)
     data class BarOccurrence(val index: Int, val occurrence: Int, val startTick: Double, val endTick: Double)
 
+    /**
+     * The same performance on a recording's clock: every event keeps its tick, and the tempos are replaced
+     * so that it sounds when [map] says it does in the recording, counted from the recording's own start of
+     * the score. The map is linear between its anchors and the tempo is constant between ticks, so cutting
+     * at both kinds of boundary reproduces it exactly.
+     */
+    internal fun warped(map: com.stringpage.app.MetronomeTimeMap): ScorePerformance {
+        val cuts = java.util.TreeSet<Double>()
+        cuts.add(0.0); cuts.add(endTick)
+        tempos.forEach { if (it.tick > 0.0 && it.tick < endTick) cuts.add(it.tick) }
+        for (anchor in map.anchors) msToTick(anchor).takeIf { it > 0.0 && it < endTick }?.let(cuts::add)
+        val ticks = cuts.toList()
+        val start = map.mediaAt(tickToMs(0.0))
+        val next = ArrayList<TempoPoint>()
+        for (i in 0 until maxOf(1, ticks.size - 1)) {
+            val from = ticks[i]
+            val to = ticks.getOrElse(i + 1) { from }
+            val span = map.mediaAt(tickToMs(to)) - map.mediaAt(tickToMs(from))
+            val bpm = if (to > from && span > 0.0) (to - from) * 60000.0 / (TICKS_PER_QUARTER * span)
+                else tempos.lastOrNull { it.tick <= from }?.bpm ?: tempos.first().bpm
+            next.add(TempoPoint(from, map.mediaAt(tickToMs(from)) - start, bpm))
+        }
+        fun ms(tick: Double) = tickToMs(next, tick)
+        return ScorePerformance(
+            notes.map { it.copy(startMs = ms(it.startTick), endMs = ms(it.endTick)) },
+            pitches.map { it.copy(timeMs = ms(it.tick)) }, controls.map { it.copy(timeMs = ms(it.tick)) },
+            programs.map { it.copy(timeMs = ms(it.tick)) }, next, bars, endTick, ms(endTick), tickShift,
+            rseSyncOffsetMs, rseFirstCueMs, rsePartialTechniques)
+    }
+
     fun tickToMs(tick: Double): Double = tickToMs(tempos, tick)
     fun msToTick(timeMs: Double): Double {
         val point = tempos.lastOrNull { it.timeMs <= timeMs } ?: tempos.first()
