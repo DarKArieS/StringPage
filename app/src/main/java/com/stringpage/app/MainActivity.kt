@@ -281,7 +281,7 @@ open class MainActivity : AppCompatActivity() {
         get() = readerPanels.getBoolean("practice", true)
         set(value) { readerPanels.edit().putBoolean("practice", value).apply() }
     private val library by lazy { RecentLibrary(prefs) }
-    private val recentUi by lazy { RecentScoresUi(this, library, this::openUri, this::pickFile, this::refreshHome) }
+    private val recentUi by lazy { RecentScoresUi(this, library, this::openRecentUri, this::pickFile, this::refreshHome) }
     private val readerMenu by lazy { ReaderMenu(this) }
     private val documentReader by lazy { GpDocumentReader(this) }
     private var importing = false
@@ -2796,9 +2796,37 @@ open class MainActivity : AppCompatActivity() {
             closeHome()
             return
         }
-        val uri = Uri.parse(entry.uri)
-        guardDocumentChange {
-            loadFile({ documentReader.read(uri) }, uri, fromLibrary = true)
+        openWithLocalProject(entry.uri) { uri -> loadFile({ documentReader.read(uri) }, uri, fromLibrary = true) }
+    }
+
+    private fun openRecentUri(uri: Uri) {
+        if (importing) { Toast.makeText(this, getString(R.string.import_batch_busy), Toast.LENGTH_SHORT).show(); return }
+        if (loading) return
+        openWithLocalProject(uri.toString(), ::readUri)
+    }
+
+    /** Edits to a library score are kept in a local project, never in the original file.
+     * When one exists, ask whether to open it or the original. */
+    private fun openWithLocalProject(document: String, openSource: (Uri) -> Unit) {
+        val uri = Uri.parse(document)
+        withProjects({ projects.list().filter { it.source == document }.maxByOrNull { it.savedAt } }) { revision ->
+            if (loading || importing) return@withProjects
+            if (revision == null) {
+                guardDocumentChange { openSource(uri) }
+                return@withProjects
+            }
+            if (project?.id == revision.id && score != null) {
+                if (homeOpen) closeHome()
+                return@withProjects
+            }
+            val savedAt = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                .format(java.util.Date(revision.savedAt))
+            AlertDialog.Builder(this).setTitle(getString(R.string.library_project_choice_title))
+                .setMessage(getString(R.string.library_project_choice_message, savedAt))
+                .setPositiveButton(getString(R.string.library_open_project)) { _, _ -> openProject(revision, false) }
+                .setNegativeButton(getString(R.string.library_open_source)) { _, _ -> guardDocumentChange { openSource(uri) } }
+                .setNeutralButton(getString(R.string.common_cancel), null)
+                .show()
         }
     }
 

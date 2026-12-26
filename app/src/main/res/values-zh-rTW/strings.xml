@@ -81,6 +81,10 @@
     <string name="library_continue_practice">繼續練習</string>
     <string name="library_project_banner_detail">"本機專案  ·  版本 %1$d"</string>
     <string name="library_open_local_score">開啟本機樂譜</string>
+    <string name="library_project_choice_title">這首樂譜有本機專案</string>
+    <string name="library_project_choice_message">修改儲存在本機專案（最後儲存於 %1$s），原始檔案沒有變動。要開啟哪一個？</string>
+    <string name="library_open_project">本機專案（含修改）</string>
+    <string name="library_open_source">原始檔案</string>
     <string name="library_supported_formats">GP3、GP4、GP5、GPX、GP、GTP</string>
     <string name="library_manage_history">管理記錄</string>
     <string name="library_manage_versions">版本管理</string>

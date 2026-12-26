@@ -85,6 +85,10 @@
     <string name="library_continue_practice">继续练习</string>
     <string name="library_project_banner_detail">"本机工程  ·  版本 %1$d"</string>
     <string name="library_open_local_score">打开本地乐谱</string>
+    <string name="library_project_choice_title">这首乐谱有本机工程</string>
+    <string name="library_project_choice_message">修改保存在本机工程（最后保存于 %1$s），原始文件没有变动。要打开哪一个？</string>
+    <string name="library_open_project">本机工程（含修改）</string>
+    <string name="library_open_source">原始文件</string>
     <string name="library_supported_formats">GP3、GP4、GP5、GPX、GP、GTP</string>
     <string name="library_manage_history">管理记录</string>
     <string name="library_manage_versions">版本管理</string>
