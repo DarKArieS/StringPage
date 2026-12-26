@@ -23,33 +23,25 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
     private var playRequested = false
     private var rate = 1.0
     private var appliedRate = 1.0
-    private var volume = 1.0
+    @Volatile private var volume = 1.0
     private var loudnessLufs: Double? = null
     private var enhancer: LoudnessEnhancer? = null
     private var recordingOffsetMs = 0
     private var pendingSeek: Long? = null
     private var queuedSeek: Long? = null
-    private var clickSound: RecordingClickSound? = null
-    private var clickClock: RecordingMetronome? = null
+    private var clickOutput: RecordingClickOutput? = null
+    private var clickClock: AlphaTabMetronomeBridge.Clock? = null
     private var clickVolume: () -> Double = { 0.0 }
+    private var clickEpoch = 0L
+    private var clickStartMs: Double? = null
     internal var metronomeEndMs: Double? = null
-    private val clickPoll = object : Runnable {
+    // Refreshes the click thread's view of the recording clock. The clicks themselves are
+    // scheduled on the audio thread, so a late refresh only delays a small drift correction.
+    private val clickSync = object : Runnable {
         override fun run() {
-            val current = media ?: return
-            if (!ready || !playRequested || pendingSeek != null || queuedSeek != null || clickVolume() <= 0.0) return
-            if (current.isPlaying) {
-                val timestamp = current.timestamp
-                val position = if (timestamp != null && timestamp.mediaClockRate > 0f) {
-                    @Suppress("DEPRECATION")
-                    val anchor = if (Build.VERSION.SDK_INT >= 29) timestamp.anchorSystemNanoTime else timestamp.anchorSytemNanoTime
-                    timestamp.anchorMediaTimeUs / 1000.0 +
-                        (System.nanoTime() - anchor) / 1_000_000.0 * timestamp.mediaClockRate
-                } else current.currentPosition.toDouble()
-                val end = minOf(current.duration.toDouble(), metronomeEndMs ?: Double.POSITIVE_INFINITY)
-                val time = scoreMediaTime(position)
-                if (position >= recordingOffsetMs) clickClock?.update(time.coerceAtMost(end.coerceAtLeast(0.0)), rate)
-            }
-            main.postDelayed(this, 8)
+            main.removeCallbacks(this)
+            val synced = publishClicks()
+            if (clickOutput != null && ready && playRequested) main.postDelayed(this, if (synced) 50 else 10)
         }
     }
     private val dispatchSeek = Runnable {
@@ -84,27 +76,51 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
         refreshMetronome()
     }
 
-    internal fun setMetronome(clock: AlphaTabMetronomeBridge.Clock?, cacheDir: File, volume: () -> Double) {
+    internal fun setMetronome(clock: AlphaTabMetronomeBridge.Clock?, volume: () -> Double) {
         stopClicks()
-        if (clickSound == null) clickSound = RecordingClickSound(cacheDir)
         clickVolume = volume
-        clickClock = clock?.let { RecordingMetronome(it, volume) { gain -> clickSound?.play((gain * this.volume).toFloat()) } }
+        clickClock = clock
         refreshMetronome()
     }
 
     internal fun refreshMetronome() {
-        main.removeCallbacks(clickPoll)
+        main.removeCallbacks(clickSync)
         if (clickClock == null || clickVolume() <= 0.0 || !ready) {
             stopClicks()
             return
         }
-        if (clickSound?.prepare() == true && playRequested && pendingSeek == null && queuedSeek == null) main.post(clickPoll)
+        if (clickOutput == null) clickOutput = RecordingClickOutput()
+        if (playRequested && pendingSeek == null && queuedSeek == null) main.post(clickSync)
+    }
+
+    /** Returns whether the click thread now follows a running recording clock. */
+    private fun publishClicks(): Boolean {
+        val out = clickOutput ?: return false
+        val current = media
+        val clock = clickClock
+        if (current == null || clock == null || !ready || !playRequested || pendingSeek != null || queuedSeek != null ||
+            clickVolume() <= 0.0) {
+            out.publish(null)
+            return false
+        }
+        val timestamp = runCatching { current.timestamp }.getOrNull()
+        if (timestamp == null || timestamp.mediaClockRate <= 0f || !current.isPlaying) return false
+        @Suppress("DEPRECATION")
+        val anchor = if (Build.VERSION.SDK_INT >= 29) timestamp.anchorSystemNanoTime else timestamp.anchorSytemNanoTime
+        val limit = minOf(current.duration.toDouble(), metronomeEndMs ?: Double.POSITIVE_INFINITY).coerceAtLeast(0.0)
+        val volumeOf = clickVolume
+        out.publish(RecordingClickCue(clock, clickEpoch, timestamp.anchorMediaTimeUs / 1000.0, anchor,
+            timestamp.mediaClockRate.toDouble(), rate, recordingOffsetMs.toDouble(), limit, clickStartMs) {
+            volumeOf() * volume
+        })
+        return true
     }
 
     private fun stopClicks() {
-        main.removeCallbacks(clickPoll)
-        clickClock?.reset()
-        clickSound?.stop()
+        main.removeCallbacks(clickSync)
+        clickEpoch++
+        clickStartMs = null
+        clickOutput?.publish(null)
     }
     var output: IExternalMediaSynthOutput? = null
         set(value) { field?.handler = null; field = value; value?.handler = this }
@@ -227,7 +243,7 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
     }
     private fun startPlayback(current: MediaPlayer) {
         if (pendingSeek != null || queuedSeek != null) return
-        if (clickVolume() > 0.0) clickClock?.prime(scoreMediaTime(current.currentPosition.toDouble()), rate)
+        clickStartMs = scoreMediaTime(current.currentPosition.toDouble())
         applyRate(current)
         if (!current.isPlaying) current.start()
         main.removeCallbacks(poll)
@@ -248,7 +264,7 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
     fun release() {
         stopClicks()
         clickClock = null
-        clickSound?.release(); clickSound = null
+        clickOutput?.release(); clickOutput = null
         metronomeEndMs = null
         main.removeCallbacks(poll); main.removeCallbacks(dispatchSeek); ready = false; playRequested = false
         pendingSeek = null; queuedSeek = null

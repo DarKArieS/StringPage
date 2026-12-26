@@ -2104,7 +2104,7 @@ open class MainActivity : AppCompatActivity() {
         }
         val map = AlphaTabMetronomeBridge.recordingMap(sheet.api.player, duration)
         recordingMetronomeMap = map
-        embedded.setMetronome(practice.mediaMetronome(map), cacheDir, practice::mediaMetronomeVolume)
+        embedded.setMetronome(practice.mediaMetronome(map), practice::mediaMetronomeVolume)
         updateLiveLoop()
     }
 
