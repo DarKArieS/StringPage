@@ -63,6 +63,8 @@ internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArr
         try {
             fun render(slots: Set<Int>, cleanDry: Boolean): PcmStem {
                 checkActive()
+                // Each stem parses the whole sound font again. Let the last one go first, or the two overlap.
+                if (files.isNotEmpty()) System.gc()
                 val file = File.createTempFile("amp-dry-", ".pcm", directory).also(files::add)
                 val stem = writeStem(selectMidi(midi, slots, cleanDry, warped), pitches, transpose, file, sampleRate) { frames ->
                     checkActive()
