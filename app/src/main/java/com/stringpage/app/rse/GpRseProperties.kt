@@ -3,6 +3,7 @@
 package com.stringpage.app.rse
 
 import com.stringpage.app.R
+import com.stringpage.app.ScoreLineBreaks
 import com.stringpage.app.appString
 import alphaTab.model.Score
 import alphaTab.model.Note
@@ -43,7 +44,7 @@ object GpRseProperties {
         val hasExplicitPlayingStyle: Boolean get() = rawPlayingStyle != null
     }
     data class Properties(val container: Container, val tracks: List<TrackInfo>, val usesMasterTrackOrder: Boolean,
-        val noteGraph: GpNoteSourceGraph? = null) {
+        val noteGraph: GpNoteSourceGraph? = null, val lineBreaks: List<List<Int>>? = null) {
         fun track(index: Int): TrackInfo? = tracks.getOrNull(index)
         val hasGpif: Boolean get() = container != Container.LegacyOrOther
     }
@@ -199,12 +200,13 @@ object GpRseProperties {
             val header = if (bytes.size >= 4) String(bytes, 0, 4, Charsets.US_ASCII) else ""
             val container: Container
             val xml: ByteArray
+            var lineBreaks: ByteArray? = null
             if (bytes.size >= 2 && bytes[0] == 80.toByte() && bytes[1] == 75.toByte()) {
-                container = Container.Zip; xml = fromZip(bytes)
+                container = Container.Zip; xml = fromZip(bytes) { lineBreaks = it }
             } else if (header == "BCFS" || header == "BCFZ") {
                 container = Container.Gpx; xml = fromGpx(bytes, header == "BCFZ")
             } else return Properties(Container.LegacyOrOther, emptyList(), false)
-            return parse(xml, container)
+            return parse(xml, container).copy(lineBreaks = lineBreaks?.let(ScoreLineBreaks::decode))
         } catch (e: GpRsePropertiesException) { throw e }
         catch (e: Exception) { throw GpRsePropertiesException("Cannot read GP RSE source properties", e) }
     }
@@ -222,7 +224,7 @@ object GpRseProperties {
         return parts.joinToString("/")
     }
 
-    private fun fromZip(bytes: ByteArray): ByteArray {
+    private fun fromZip(bytes: ByteArray, onLineBreaks: (ByteArray) -> Unit): ByteArray {
         var xml: ByteArray? = null; var count = 0; var total = 0L
         val names = HashSet<String>(); val buffer = ByteArray(8192)
         ZipInputStream(ByteArrayInputStream(compatibleZipDescriptors(bytes))).use { input ->
@@ -235,16 +237,19 @@ object GpRseProperties {
                 val score = name.substringAfterLast('/') == "score.gpif"
                 if (score) check(xml == null, "Ambiguous score.gpif members")
                 check(entry.size <= (if (score) MAX_XML else MAX_CONTAINER).toLong(), "Oversized ZIP member")
-                val target = if (score) ByteArrayOutputStream() else null
+                // Our optional layout member; an oversized one is skipped rather than fatal.
+                val layout = name == ScoreLineBreaks.MEMBER
+                val target = if (score || layout) ByteArrayOutputStream() else null
                 var memberBytes = 0L
                 while (true) {
                     val read = input.read(buffer)
                     if (read < 0) break
                     memberBytes += read; total += read
                     check(total <= MAX_CONTAINER && (!score || memberBytes <= MAX_XML), "ZIP expanded data exceeds limits")
-                    target?.write(buffer, 0, read)
+                    if (score || memberBytes <= ScoreLineBreaks.MAX_BYTES) target?.write(buffer, 0, read)
                 }
                 if (score) xml = target!!.toByteArray()
+                else if (layout && memberBytes <= ScoreLineBreaks.MAX_BYTES) onLineBreaks(target!!.toByteArray())
                 input.closeEntry()
             }
         }

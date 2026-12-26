@@ -211,6 +211,14 @@ internal class ScoreEntryPanel(
         if (note.isStringed) enterFret(direct = true) else enterPitch()
     }
 
+    /** Long press or secondary click: target the pressed beat, if any, then open score settings. */
+    fun openSettings(beat: Beat?, note: Note?) {
+        if (!isOpen) return
+        if (!ready) { message(activity.getString(R.string.entry_score_updating)); return }
+        if (beat != null) select(beat, note)
+        showStructure()
+    }
+
     private fun select(beat: Beat, note: Note? = null, keepString: Boolean = false, byMidi: Boolean = false): Boolean {
         if (!isOpen || beat.voice.bar.staff.track.score !== score()) return false
         if (!byMidi) cancelMidiInput()
@@ -363,6 +371,13 @@ internal class ScoreEntryPanel(
             activity.getString(R.string.entry_bar_meter, bar + 1) to { chooseBarMeter(loaded.masterBars[bar], bar) },
             activity.getString(R.string.entry_bar_repeat, bar + 1) to { chooseRepeatMarks(loaded.masterBars[bar], bar) }
         )
+        // The first bar always opens a system, so it has no break to toggle.
+        if (bar > 0) {
+            val forced = bar in ScoreStructure.lineBreaks(loaded)
+            actions.add(activity.getString(if (forced) R.string.entry_line_break_clear else R.string.entry_line_break_set, bar + 1) to {
+                edit { editor.setLineBreak(bar, !forced) }
+            })
+        }
         if (barCount > 1) actions.add(activity.getString(R.string.entry_delete_bar, bar + 1) to { confirmDeleteBar(loaded, bar) })
         if (loaded.tracks.length > 1) actions.add(activity.getString(R.string.entry_delete_track) to { confirmDeleteTrack(loaded, track) })
         if (!currentStaff.isPercussion && currentStaff.tuning.length > 0) {

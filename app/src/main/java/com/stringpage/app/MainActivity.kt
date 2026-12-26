@@ -27,6 +27,8 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.InputDevice
 import android.view.View
 import android.view.WindowManager
 import android.view.KeyEvent
@@ -189,6 +191,17 @@ open class MainActivity : AppCompatActivity() {
     private val midiInput by midiInputDelegate
     private var scoreTap: PointF? = null
     private var panningScore = false
+    private var scoreContextGesture = false
+    private var scoreLongPressAt: PointF? = null
+    private val scoreLongPress = Runnable {
+        val at = scoreLongPressAt ?: return@Runnable
+        scoreLongPressAt = null
+        if (!canOpenScoreSettingsAt(at.x, at.y)) return@Runnable
+        scoreTap = null
+        scoreContextGesture = true
+        sheet.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        openScoreSettingsAt(at.x, at.y)
+    }
     private lateinit var scoreFrame: FrameLayout
     private lateinit var headerToolbar: LinearLayout
     private lateinit var brand: TextView
@@ -1869,6 +1882,7 @@ open class MainActivity : AppCompatActivity() {
                 require(!properties.hasGpif || properties.tracks.size == parsed.tracks.length.toInt())
                 com.stringpage.app.rse.GpRseProperties.bind(parsed, properties)
                 ScoreLyrics.restore(parsed, properties)
+                ScoreLineBreaks.restore(parsed, properties.lineBreaks)
             } catch (error: Exception) {
                 com.stringpage.app.rse.GpRseProperties.bindFailure(parsed, error.userMessage(this, R.string.error_rse_properties))
             }
@@ -2502,6 +2516,23 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // Swallow the rest of a gesture that already opened score settings.
+        if (scoreContextGesture) {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                scoreContextGesture = false
+            }
+            val cancel = MotionEvent.obtain(event)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            try { super.dispatchTouchEvent(cancel) } finally { cancel.recycle() }
+            return true
+        }
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && event.isFromSource(InputDevice.SOURCE_MOUSE) &&
+            event.isButtonPressed(MotionEvent.BUTTON_SECONDARY) && canOpenScoreSettingsAt(event.rawX, event.rawY)) {
+            // Consumed here, so an unhandled secondary click is not turned into Back.
+            scoreContextGesture = true
+            openScoreSettingsAt(event.rawX, event.rawY)
+            return true
+        }
         var targetedTap = false
         if (::pinch.isInitialized && pinch.handle(event, score != null && !homeOpen && !loading &&
                 !scoreEntry.isOpen && !loopPicking && previewRecordingOffset == null) {
@@ -2544,6 +2575,12 @@ open class MainActivity : AppCompatActivity() {
                     }
                 }
                 MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> scoreTap = null
+            }
+            val start = scoreTap
+            if (start == null) sheet.removeCallbacks(scoreLongPress)
+            else if (event.actionMasked == MotionEvent.ACTION_DOWN && scoreEntry.isOpen && !loopPicking) {
+                scoreLongPressAt = PointF(start.x, start.y)
+                sheet.postDelayed(scoreLongPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
         }
         val handled = super.dispatchTouchEvent(event)
@@ -2597,18 +2634,33 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun selectScorePosition(event: MotionEvent) {
-        val bounds = sheet.api.boundsLookup ?: return
-        val surface = sheet.findViewById<View>(net.alphatab.R.id.renderSurface) ?: return
-        val viewport = sheet.findViewById<View>(net.alphatab.R.id.outerScroll) ?: return
+        val target = scoreTargetAt(event.rawX, event.rawY) ?: return
+        scoreEntry.tap(target.beat, target.note)
+    }
+
+    private fun scoreTargetAt(rawX: Float, rawY: Float): ScoreTouchTarget? {
+        val bounds = sheet.api.boundsLookup ?: return null
+        val surface = sheet.findViewById<View>(net.alphatab.R.id.renderSurface) ?: return null
+        val viewport = sheet.findViewById<View>(net.alphatab.R.id.outerScroll) ?: return null
         val width = viewport.measuredWidth
-        if (width <= 0) return
+        if (width <= 0) return null
         // Use the renderer's own pixel ratio, including after a display-density change.
         val scale = sheet.api.container.width / width
         val origin = IntArray(2).also(surface::getLocationOnScreen)
-        val x = (event.rawX - origin[0]) * scale
-        val y = (event.rawY - origin[1]) * scale
-        val target = ScoreTouchTarget.find(bounds, x, y) ?: return
-        scoreEntry.tap(target.beat, target.note)
+        return ScoreTouchTarget.find(bounds, (rawX - origin[0]) * scale, (rawY - origin[1]) * scale)
+    }
+
+    private fun canOpenScoreSettingsAt(rawX: Float, rawY: Float): Boolean {
+        if (!::scoreEntry.isInitialized || !scoreEntry.isOpen || score == null || homeOpen || loopPicking) return false
+        val bounds = Rect()
+        val origin = IntArray(2).also(sheet::getLocationOnScreen)
+        return sheet.getLocalVisibleRect(bounds) && bounds.contains(rawX.toInt() - origin[0], rawY.toInt() - origin[1])
+    }
+
+    /** Long press or right click on the score while editing opens that bar's score settings. */
+    private fun openScoreSettingsAt(rawX: Float, rawY: Float) {
+        val target = scoreTargetAt(rawX, rawY)
+        scoreEntry.openSettings(target?.beat, target?.note)
     }
 
     private fun updateDocumentSubtitle() {

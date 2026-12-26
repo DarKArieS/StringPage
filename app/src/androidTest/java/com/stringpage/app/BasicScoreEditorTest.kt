@@ -266,6 +266,35 @@ class BasicScoreEditorTest {
         assertEquals(listOf(0, 1), occurrenceOrder(score))
     }
 
+    @Test fun forcedLineBreaksApplyToEveryTrackFollowBarEditsAndSurviveGpExport() {
+        var score = ScoreStructure.newScore("换行", ScoreStructure.Instrument.STEEL, 100, Settings())
+        val editor = BasicScoreEditor(context, { score }, { changed, _, _ -> score = changed })
+        repeat(5) { assertTrue(editor.appendBar()) }
+        assertTrue(runCatching { editor.setLineBreak(0, true) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(editor.setLineBreak(2, true))
+        assertFalse(editor.setLineBreak(2, true))
+        assertTrue(editor.addTrack(ScoreStructure.Instrument.BASS))
+        assertEquals(listOf(listOf(2), listOf(2)), ScoreLineBreaks.of(score))
+        assertTrue(editor.setLineBreak(4, true))
+        assertTrue(editor.undo())
+        assertEquals(setOf(2), ScoreStructure.lineBreaks(score))
+        assertTrue(editor.redo())
+        assertTrue(editor.insertBar(0))
+        assertEquals(setOf(3, 5), ScoreStructure.lineBreaks(score))
+
+        val saved = ScoreExport.guitarProBytes(score)
+        ScoreExport.verifyGp(score, saved)
+        val restored = ScoreLoader.loadScoreFromBytes(Uint8Array(saved.asUByteArray()), Settings())
+        assertTrue(ScoreLineBreaks.of(restored).all { it.isEmpty() })
+        ScoreLineBreaks.restore(restored, GpRseProperties.read(saved).lineBreaks)
+        assertEquals(setOf(3, 5), ScoreStructure.lineBreaks(restored))
+
+        assertTrue(editor.setLineBreak(3, false))
+        assertEquals(setOf(5), ScoreStructure.lineBreaks(score))
+        assertTrue(editor.setLineBreak(5, false))
+        assertNull(GpRseProperties.read(ScoreExport.guitarProBytes(score)).lineBreaks)
+    }
+
     @Test fun deletingAnImportedTrackKeepsRemainingPlaybackAndPreferenceSlots() {
         var score = ScoreStructure.newScore("三轨", ScoreStructure.Instrument.STEEL, 105, Settings())
         val editor = BasicScoreEditor(context, { score }, { changed, _, _ -> score = changed })

@@ -189,7 +189,24 @@ internal object ScoreStructure {
         track.lineBreaks = alphaTab.core.ecmaScript.Set(remapped)
     }
 
+    /** Bars that start a new system in every track. alphaTab only breaks a
+     * system when each rendered track asks for it, so edits apply to all tracks. */
+    fun lineBreaks(score: Score): Set<Int> = score.tracks.toList()
+        .map { track -> track.lineBreaks?.map { it.toInt() }?.toSet().orEmpty() }
+        .reduceOrNull { shared, track -> shared intersect track }.orEmpty()
+
+    fun setLineBreak(score: Score, index: Int, enabled: Boolean): Boolean {
+        require(index in 1 until score.masterBars.length.toInt()) { appString(R.string.error_line_break_bar) }
+        if ((index in lineBreaks(score)) == enabled) return false
+        for (track in score.tracks) {
+            if (enabled) track.addLineBreaks(index.toDouble())
+            else track.lineBreaks?.delete(index.toDouble())
+        }
+        return true
+    }
+
     fun addTrack(score: Score, instrument: Instrument, nextBeatId: () -> Double) {
+        val breaks = lineBreaks(score)
         val used = score.tracks.flatMap { track ->
             listOf(track.playbackInfo.primaryChannel.toInt(), track.playbackInfo.secondaryChannel.toInt())
         }.toSet()
@@ -208,6 +225,8 @@ internal object ScoreStructure {
             playbackInfo.primaryChannel = spare[0].toDouble()
             playbackInfo.secondaryChannel = spare[1].toDouble()
             ensureStaveCount(instrument.clefs.size.toDouble())
+            // A track without the existing breaks would cancel them in the full score.
+            for (bar in breaks) addLineBreaks(bar.toDouble())
         }
         score.addTrack(track)
         for ((staffIndex, staff) in track.staves.withIndex()) {

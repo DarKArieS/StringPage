@@ -6,6 +6,7 @@ import com.stringpage.app.R
 import com.stringpage.app.appString
 import alphaTab.model.Score
 import com.stringpage.app.GeneratedGpZip
+import com.stringpage.app.ScoreLineBreaks
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
@@ -17,8 +18,8 @@ import javax.xml.transform.stream.StreamResult
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 
-/** Restores authored PlayingStyle into our own generated ZIP. Other native
- * instrument presets/FX and percussion definition round trips are not implied.
+/** Restores authored PlayingStyle and forced line breaks into our own generated
+ * ZIP. Other native instrument presets/FX and percussion definition round trips are not implied.
  * Only the trusted exporter output reaches this writer, never arbitrary input. */
 object GpPlayingStyleExport {
     fun restore(score: Score, generated: ByteArray): ByteArray {
@@ -51,6 +52,11 @@ object GpPlayingStyleExport {
                     } else input.copyTo(target)
                     if (name.substringAfterLast('/') == "score.gpif") updated = true
                     target.closeEntry()
+            }
+            ScoreLineBreaks.encode(score)?.let { layout ->
+                target.putNextEntry(ZipEntry(ScoreLineBreaks.MEMBER))
+                target.write(layout)
+                target.closeEntry()
             }
         }
         require(updated) { appString(R.string.error_export_missing_gpif) }

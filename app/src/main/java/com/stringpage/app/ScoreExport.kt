@@ -137,6 +137,12 @@ object ScoreExport {
                 appString(R.string.export_error_recording)
             }
         }
+        val breaks = ScoreLineBreaks.of(original)
+        if (breaks.any { it.isNotEmpty() }) {
+            require(com.stringpage.app.rse.GpRseProperties.read(bytes).lineBreaks == breaks) {
+                appString(R.string.export_error_line_breaks)
+            }
+        }
         val order = compareBy<ScoreRecording.Point>({ it.bar }, { it.occurrence }, { it.position })
         val expected = ScoreRecording.points(original).sortedWith(order)
         val actual = ScoreRecording.points(copy).sortedWith(order)

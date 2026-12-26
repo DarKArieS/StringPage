@@ -497,6 +497,7 @@
     <string name="error_choose_voice_bar">请选择有效的声部和小节。</string>
     <string name="error_tempo_range">速度请输入 20–400 BPM。</string>
     <string name="error_choose_valid_bar">请选择有效小节。</string>
+    <string name="error_line_break_bar">请选择第 2 小节或之后的小节换行。</string>
     <string name="error_anacrusis_meter">弱起或自由拍小节需保留原有拍号。</string>
     <string name="error_old_meter_invalid">原拍号的时值无效。</string>
     <string name="error_meter_truncates_marks">新拍号会截断本小节的速度标记、延长记号或录音同步点。</string>
@@ -571,6 +572,7 @@
     <string name="export_error_structure">GP 回读时声部或小节数量发生变化，请保留本机工程。</string>
     <string name="export_error_recording">GP 回读时内嵌录音不一致，请保留本机工程。</string>
     <string name="export_error_sync">GP 回读时录音同步点有变化，请保留本机工程。</string>
+    <string name="export_error_line_breaks">GP 回读时强制换行有变化，请保留本机工程。</string>
     <string name="export_gp_limit_model">重新生成 GP7/8 文件，仅能保存当前模型支持的数据；不是原文件的无损另存。</string>
     <string name="export_gp_limit_rse">内嵌录音字节与同步点保留；原厂 RSE、效果器、Audio Track 混音/滤波参数和部分排版信息不能完整保留。</string>
     <string name="export_midi_limit_events">MIDI 保存演奏事件，不包含内嵌录音、RSE 音色、效果链或谱面排版。</string>
@@ -712,6 +714,8 @@
     <string name="entry_bar_tempo">第 %1$s 小节速度</string>
     <string name="entry_bar_meter">第 %1$s 小节拍号</string>
     <string name="entry_bar_repeat">第 %1$s 小节反复记号</string>
+    <string name="entry_line_break_set">从第 %1$s 小节起强制换行</string>
+    <string name="entry_line_break_clear">取消第 %1$s 小节的强制换行</string>
     <string name="entry_delete_bar">删除第 %1$s 小节</string>
     <string name="entry_delete_bar_sync">内嵌录音保留，此小节上的 %1$s 个同步点会移除。</string>
     <string name="entry_delete_bar_title">删除第 %1$s 小节？</string>
@@ -1191,6 +1195,8 @@
     <string name="edit_bar_tempo">第 %1$s 小节速度设为 %2$s BPM</string>
     <string name="edit_bar_meter">第 %1$s 小节拍号设为 %2$s</string>
     <string name="edit_bar_repeat">更新第 %1$s 小节的反复记号</string>
+    <string name="edit_line_break_set">第 %1$s 小节起强制换行</string>
+    <string name="edit_line_break_clear">已取消第 %1$s 小节的强制换行</string>
     <string name="edit_enable_voice">启用第 %1$s 小节的第 %2$s 声部</string>
     <string name="edit_error_copy_count">一次可复制 1–%1$s 个小节。</string>
     <string name="edit_undo_status">撤销：%1$s</string>

@@ -305,6 +305,10 @@ internal class BasicScoreEditor(
             ScoreStructure.setRepeatMarks(score, bar, marks)
         }
 
+    internal fun setLineBreak(bar: Int, enabled: Boolean): Boolean = mutate(
+        context.getString(if (enabled) R.string.edit_line_break_set else R.string.edit_line_break_clear, bar + 1)
+    ) { score -> ScoreStructure.setLineBreak(score, bar, enabled) }
+
     internal fun enableVoice(track: Int, staff: Int, bar: Int, voice: Int): Boolean =
         mutate(context.getString(R.string.edit_enable_voice, bar + 1, voice + 1)) { score ->
             val sheet = score.tracks.at(track, context.getString(R.string.print_tracks)).staves.at(staff, context.getString(R.string.display_staves))

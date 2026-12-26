@@ -493,6 +493,7 @@
     <string name="error_choose_voice_bar">請選擇有效的聲部和小節。</string>
     <string name="error_tempo_range">速度請輸入 20–400 BPM。</string>
     <string name="error_choose_valid_bar">請選擇有效小節。</string>
+    <string name="error_line_break_bar">請選擇第 2 小節或之後的小節換行。</string>
     <string name="error_anacrusis_meter">弱起或自由拍小節需保留原有拍號。</string>
     <string name="error_old_meter_invalid">原拍號的時值無效。</string>
     <string name="error_meter_truncates_marks">新拍號會截斷本小節的速度標記、延長記號或錄音同步點。</string>
@@ -567,6 +568,7 @@
     <string name="export_error_structure">GP 回讀時聲部或小節數量發生變化，請保留本機專案。</string>
     <string name="export_error_recording">GP 回讀時內嵌錄音不一致，請保留本機專案。</string>
     <string name="export_error_sync">GP 回讀時錄音同步點有變化，請保留本機專案。</string>
+    <string name="export_error_line_breaks">GP 回讀時強制換行有變化，請保留本機專案。</string>
     <string name="export_gp_limit_model">重新生成 GP7/8 檔案，僅能儲存目前模型支援的資料；不是原檔案的無損另存。</string>
     <string name="export_gp_limit_rse">內嵌錄音位元組與同步點保留；原廠 RSE、效果器、Audio Track 混音/濾波引數和部分排版資訊不能完整保留。</string>
     <string name="export_midi_limit_events">MIDI 儲存演奏事件，不包含內嵌錄音、RSE 音色、效果鏈或譜面排版。</string>
@@ -708,6 +710,8 @@
     <string name="entry_bar_tempo">第 %1$s 小節速度</string>
     <string name="entry_bar_meter">第 %1$s 小節拍號</string>
     <string name="entry_bar_repeat">第 %1$s 小節反覆記號</string>
+    <string name="entry_line_break_set">從第 %1$s 小節起強制換行</string>
+    <string name="entry_line_break_clear">取消第 %1$s 小節的強制換行</string>
     <string name="entry_delete_bar">刪除第 %1$s 小節</string>
     <string name="entry_delete_bar_sync">內嵌錄音保留，此小節上的 %1$s 個同步點會移除。</string>
     <string name="entry_delete_bar_title">刪除第 %1$s 小節？</string>
@@ -1187,6 +1191,8 @@
     <string name="edit_bar_tempo">第 %1$s 小節速度設為 %2$s BPM</string>
     <string name="edit_bar_meter">第 %1$s 小節拍號設為 %2$s</string>
     <string name="edit_bar_repeat">更新第 %1$s 小節的反覆記號</string>
+    <string name="edit_line_break_set">第 %1$s 小節起強制換行</string>
+    <string name="edit_line_break_clear">已取消第 %1$s 小節的強制換行</string>
     <string name="edit_enable_voice">啟用第 %1$s 小節的第 %2$s 聲部</string>
     <string name="edit_error_copy_count">一次可複製 1–%1$s 個小節。</string>
     <string name="edit_undo_status">復原：%1$s</string>
