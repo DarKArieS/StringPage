@@ -100,6 +100,37 @@ class PlaybackControlsIntegrationTest {
         }
     }
 
+    @Test fun trackSettingsBesideARecordingAskForTheScoreToBePreparedAgain() {
+        ui {
+            var changes = 0
+            var toneReloads = 0
+            val mixed = PlaybackControls(activity, { api }, { false }, {}, reloadTone = { toneReloads++; true },
+                recordingMix = { true }, onVoiceChange = { changes++ })
+            try {
+                mixed.reset(api.score!!)
+                assertTrue(mixed.setTrackVolume(0, 0.4))
+                assertEquals(1, changes)
+                assertEquals(0.4, mixed.snapshot().tracks[0].volume, 1e-9)
+                assertTrue(mixed.setTrackMute(0, true))
+                assertTrue(mixed.setTrackSolo(0, true))
+                assertEquals(3, changes)
+                assertTrue(mixed.snapshot().tracks[0].solo)
+                // The same value again changes nothing and asks for nothing.
+                assertTrue(mixed.setTrackSolo(0, true))
+                assertEquals(3, changes)
+                assertTrue(mixed.setTransposition(5))
+                assertEquals(4, changes)
+                assertEquals(5, mixed.snapshot().transposition)
+                // The count-in belongs to the live synthesizer.
+                assertFalse(mixed.setCountInEnabled(true))
+                if (mixed.canChooseTone(0)) {
+                    assertTrue(mixed.setTone(0, GuitarTone.entries.first { it != mixed.snapshotTones()[0] }))
+                    assertEquals(1, toneReloads)
+                }
+            } finally { mixed.close() }
+        }
+    }
+
     @Test fun progressiveTrainerChangesActualSynthTempoAtLoopBoundary() {
         synthesized()
         ui {

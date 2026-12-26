@@ -26,24 +26,30 @@ internal class RecordingSynthOverlay(
     // Renders that an earlier process left behind when it was killed.
     init { activity.cacheDir.listFiles { file -> file.name.startsWith("recording-synth-") }?.forEach { it.delete() } }
 
-    /** Replaces any earlier render. Call it from the main thread once the recording is ready. */
-    fun start(score: Score, settings: Settings, tones: List<GuitarTone>, map: MetronomeTimeMap) {
-        stop()
+    /**
+     * Replaces any earlier render. Call it from the main thread once the recording is ready. With [keepPlaying]
+     * what is mixed in now stays until the first part of the new render can take its place.
+     */
+    fun start(score: Score, settings: Settings, tones: List<GuitarTone>, transpose: Int, map: MetronomeTimeMap,
+              keepPlaying: Boolean = false) {
+        if (keepPlaying) cancelRender() else stop()
         val rate = audio.sampleRateHz ?: return
         val flag = AtomicBoolean(false)
         cancel = flag
         val load = audio.generation
         // Start a little before the playhead, so the first notes it reaches are not cut off.
         val from = (audio.currentMediaMs ?: 0.0) - LEAD_MS
-        status(true)
+        if (!keepPlaying) status(true)
+        var replaced = !keepPlaying
         worker.execute {
             fun current() = !closed && !flag.get() && load == audio.generation && cancel === flag
             val result = runCatching {
-                mixer.prepareRecording(score, settings, tones, 0, map, rate, from, flag::get) { recording ->
+                mixer.prepareRecording(score, settings, tones, transpose, map, rate, from, flag::get) { recording ->
                     activity.runOnUiThread {
                         if (current()) {
                             // The first stem is playable already, so the wait is over.
                             status(false)
+                            if (!replaced) { replaced = true; audio.clearSynth() }
                             audio.addSynth(recording.stem, recording.startMs, recording.frames)
                         } else recording.stem.file.delete()
                     }

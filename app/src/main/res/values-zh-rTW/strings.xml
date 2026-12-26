@@ -294,10 +294,10 @@
     <string name="export_choose_location">選擇儲存位置</string>
     <string name="export_wav_notes">按譜面原始速度渲染完整樂曲，套用聲部音色、混音與已啟用的吉他效果。輸出為 44.1 kHz、16 位立體聲 WAV。</string>
     <string name="playback_focus_denied">目前無法獲得音訊播放權限，請稍後重試。</string>
-    <string name="source_option_synth">按譜合成 · GeneralUser GS</string>
-    <string name="source_option_amp">按譜合成 · 吉他音箱</string>
-    <string name="source_option_factory">原廠取樣 · 按譜播放</string>
-    <string name="source_choose_title">選擇播放音源</string>
+    <string name="source_option_synth">GeneralUser GS</string>
+    <string name="source_option_amp">吉他音箱</string>
+    <string name="source_option_factory">原廠取樣</string>
+    <string name="source_choose_title">選擇音色</string>
     <string name="source_bank_library">音色庫</string>
     <string name="status_playing_embedded">播放內嵌錄音</string>
     <string name="status_playing_synth">按譜合成演奏</string>
@@ -538,7 +538,7 @@
     <string name="amp_ir_import_failed">無法匯入箱體 IR</string>
     <string name="amp_reading_ir">正在讀取 IR</string>
     <string name="amp_error_read_wav">無法讀取所選 WAV 檔案。</string>
-    <string name="amp_preparing_stems">正在準備吉他幹聲…</string>
+    <string name="amp_preparing_stems">正在準備吉他乾聲…</string>
     <string name="amp_prepare_title">準備音箱混音</string>
     <string name="amp_prepare_failed">音箱混音準備失敗</string>
     <string name="amp_crunch">輕過載</string>

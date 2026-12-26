@@ -298,10 +298,10 @@
     <string name="export_choose_location">选择保存位置</string>
     <string name="export_wav_notes">按谱面原始速度渲染完整乐曲，应用声部音色、混音与已启用的吉他效果。输出为 44.1 kHz、16 位立体声 WAV。</string>
     <string name="playback_focus_denied">当前无法获得音频播放权限，请稍后重试。</string>
-    <string name="source_option_synth">按谱合成 · GeneralUser GS</string>
-    <string name="source_option_amp">按谱合成 · 吉他音箱</string>
-    <string name="source_option_factory">原厂采样 · 按谱播放</string>
-    <string name="source_choose_title">选择播放音源</string>
+    <string name="source_option_synth">GeneralUser GS</string>
+    <string name="source_option_amp">吉他音箱</string>
+    <string name="source_option_factory">原厂采样</string>
+    <string name="source_choose_title">选择音色</string>
     <string name="source_bank_library">音色库</string>
     <string name="status_playing_embedded">播放内嵌录音</string>
     <string name="status_playing_synth">按谱合成演奏</string>

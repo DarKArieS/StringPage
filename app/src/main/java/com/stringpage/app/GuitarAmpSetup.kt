@@ -165,16 +165,20 @@ internal class GuitarAmpSetup(
         dialog = null
     }
 
+    /** Stops a render that runs in the background, and leaves any dialog as it is. */
+    fun cancelRender() { active?.set(true); active = null }
+
     fun discardScore() {
         cancel()
         transient.clear()
     }
 
+    /** With [quiet] there is no progress dialog and the controls stay usable, for a repeat of a render in the background. */
     fun prepare(
         score: Score, settings: Settings, tones: List<GuitarTone>, amps: Map<Int, GuitarAmpSettings>,
-        transpose: Int, onReady: () -> Unit = {}
+        transpose: Int, quiet: Boolean = false, onReady: () -> Unit = {}
     ) {
-        cancel()
+        if (quiet) { active?.set(true); active = null } else cancel()
         val flag = AtomicBoolean(false)
         active = flag
         val map = recordingClock()
@@ -183,9 +187,11 @@ internal class GuitarAmpSetup(
         val note = caption(activity.getString(R.string.amp_preparing_stems)).also(content::addView)
         val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal)
         content.addView(progress)
-        busy(true)
-        dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.amp_prepare_title)).setView(content)
-            .setCancelable(false).setNegativeButton(activity.getString(R.string.common_cancel)) { _, _ -> cancel() }.show()
+        if (!quiet) {
+            busy(true)
+            dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.amp_prepare_title)).setView(content)
+                .setCancelable(false).setNegativeButton(activity.getString(R.string.common_cancel)) { _, _ -> cancel() }.show()
+        }
         worker.execute {
             try {
                 val report = { percent: Int ->
@@ -202,7 +208,7 @@ internal class GuitarAmpSetup(
                     if (closed || active !== flag || flag.get() || !isCurrent(score)) {
                         result.close()
                     } else {
-                        cancel()
+                        if (quiet) active = null else cancel()
                         onReady()
                         ready(score, result, amps)
                     }
@@ -210,7 +216,7 @@ internal class GuitarAmpSetup(
             } catch (failure: Exception) {
                 activity.runOnUiThread {
                     if (!closed && active === flag && !flag.get() && isCurrent(score)) {
-                        cancel()
+                        if (quiet) active = null else cancel()
                         dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.amp_prepare_failed))
                             .setMessage(failure.userMessage(activity, R.string.error_prepare_again)).setPositiveButton(activity.getString(R.string.common_close), null).show()
                     }

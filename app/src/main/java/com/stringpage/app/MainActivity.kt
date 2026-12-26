@@ -293,7 +293,7 @@ open class MainActivity : AppCompatActivity() {
         { if (mixChanged) { editor.commitExternalChange(getString(R.string.edit_label_track_mix)); mixChanged = false; saveDraft() } },
         { getString(R.string.mix_embedded_note) },
         { documentKey }, this::reloadTonePlayback, { liveAmp?.guitarTracks ?: embedded.voiceGuitarTracks }, this::chooseAmpSettings,
-        { editor.trackSlot(it) }, ::refreshMetronomeChrome) }
+        { editor.trackSlot(it) }, ::refreshMetronomeChrome, { recordingMixed }, ::scheduleVoiceRefresh) }
     private val editor by lazy { BasicScoreEditor(this, { score }, this::applyEditedScore, { sheet.settings }) }
     private val prefs by lazy { getSharedPreferences("library", MODE_PRIVATE) }
     private val readerPanels by lazy { getSharedPreferences("reader-panels", MODE_PRIVATE) }
@@ -2138,7 +2138,7 @@ open class MainActivity : AppCompatActivity() {
      * Renders the score in the chosen voice on the recording's clock and mixes it in, or removes it when the
      * recording is not what plays. A render is repeated only when something it depends on has changed.
      */
-    private fun updateScoreVoice() {
+    private fun updateScoreVoice(keepPlaying: Boolean = false) {
         val loaded = score
         val map = recordingMetronomeMap
         val time = preparedScoreTime
@@ -2151,19 +2151,50 @@ open class MainActivity : AppCompatActivity() {
             map.anchors.toList(), map.anchors.map(map::mediaAt))
         if (key == voiceKey) return
         voiceKey = key
+        if (mutedTracks(loaded).size >= loaded.tracks.length.toInt()) {
+            // Every track is muted: only the recording plays.
+            if (recordingSynthDelegate.isInitialized()) recordingSynth.stop()
+            if (ampSetupDelegate.isInitialized()) ampSetup.cancelRender()
+            if (factorySetupDelegate.isInitialized()) factorySetup.cancelRender()
+            embedded.clearSynth()
+            return
+        }
         when (scoreVoice) {
-            ScoreVoice.GeneralUser -> recordingSynth.start(loaded, sheet.settings, practice.snapshotTones(), map)
-            ScoreVoice.Amp -> { if (recordingSynthDelegate.isInitialized()) recordingSynth.cancelRender(); prepareSynthAmp() }
+            ScoreVoice.GeneralUser -> recordingSynth.start(loaded, sheet.settings, practice.snapshotTones(),
+                practice.snapshot().transposition, map, keepPlaying)
+            ScoreVoice.Amp -> { if (recordingSynthDelegate.isInitialized()) recordingSynth.cancelRender(); prepareSynthAmp(keepPlaying) }
             ScoreVoice.Factory -> {
                 val request = lastFactory
                 if (request == null) { scoreVoice = ScoreVoice.GeneralUser; voiceKey = null; updateScoreVoice() }
                 else {
                     if (recordingSynthDelegate.isInitialized()) recordingSynth.cancelRender()
-                    factorySetup.render(loaded, request.performance, request.bindings, request.muted, request.transposition)
+                    // The track settings may have changed since the banks were chosen.
+                    val muted = mutedTracks(loaded)
+                    val needed = request.performance.notes.filter { it.track !in muted }.map {
+                        FactoryScoreRenderer.Route(it.track, if (loaded.tracks[it.track].isPercussion) it.midi else null)
+                    }.distinct()
+                    if (needed.any { it !in request.bindings }) { voiceKey = null; chooseFactorySource() }
+                    else factorySetup.render(loaded, request.performance, request.bindings, muted,
+                        practice.snapshot().transposition.coerceIn(-12, 12), keepPlaying)
                 }
             }
         }
         source.text = sourceLabel()
+    }
+
+    private fun mutedTracks(loaded: Score): Set<Int> {
+        val solo = loaded.tracks.any { it.playbackInfo.isSolo }
+        return loaded.tracks.withIndex().filter { (_, track) ->
+            (track.playbackInfo.isMute && !track.playbackInfo.isSolo) || (solo && !track.playbackInfo.isSolo)
+        }.map { it.index }.toSet()
+    }
+
+    private val voiceRefresh = Runnable { voiceKey = null; updateScoreVoice(keepPlaying = true) }
+
+    /** The track settings changed: prepare the score again soon, and keep what plays until that is done. */
+    private fun scheduleVoiceRefresh() {
+        sheet.removeCallbacks(voiceRefresh)
+        sheet.postDelayed(voiceRefresh, 500)
     }
 
     /** Mixes in stems that were prepared on the recording's clock. */
@@ -2304,6 +2335,11 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun reloadTonePlayback(): Boolean {
+        if (recordingMixed) {
+            if (!embeddedReady) return false
+            scheduleVoiceRefresh()
+            return true
+        }
         val api = sheet.api
         if (loading || audioMode || !midiReady || !api.isReadyForPlayback ||
             api.score !== score || pendingReaderSession != null || restoreTick != null || restoreRequestedTick != null) return false
@@ -2351,11 +2387,11 @@ open class MainActivity : AppCompatActivity() {
             practice.snapshot().transposition, liveAmp != null || (recordingMixed && scoreVoice == ScoreVoice.Amp))
     }
 
-    private fun prepareSynthAmp() {
+    private fun prepareSynthAmp(quiet: Boolean = false) {
         val loaded = score ?: return
         if (!loaded.tracks.any(GuitarTone::supports)) return
         ampSetup.prepare(loaded, sheet.settings, practice.snapshotTones(), ampSetup.settingsFor(loaded, documentKey),
-            practice.snapshot().transposition)
+            practice.snapshot().transposition, quiet = quiet)
     }
 
     internal fun acceptAmpAudio(expected: Score, stems: AmpStems, settings: Map<Int, GuitarAmpSettings>) =

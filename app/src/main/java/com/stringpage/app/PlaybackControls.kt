@@ -46,7 +46,11 @@ class PlaybackControls(
     private val liveGuitarTracks: () -> Set<Int> = { emptySet() },
     private val openAmp: (Int) -> Unit = {},
     private val trackSlot: (Int) -> Int = { it },
-    private val onMetronomeUiChange: () -> Unit = {}
+    private val onMetronomeUiChange: () -> Unit = {},
+    /** Whether a recording plays with the score mixed in beside it, which the track settings then shape. */
+    private val recordingMix: () -> Boolean = { false },
+    /** Called after a change that the score mixed in beside a recording has to be prepared again for. */
+    private val onVoiceChange: () -> Unit = {}
 ) {
     data class TrackMix(val volume: Double, val muted: Boolean, val solo: Boolean)
     data class Snapshot(
@@ -145,6 +149,9 @@ class PlaybackControls(
 
     internal fun canChooseTone(index: Int) = toneMidi?.canChooseTone(index) == true
 
+    /** The track settings apply to the live synthesizer, or to the score mixed in beside a recording. */
+    private fun mixable() = isSynthesizer() || recordingMix()
+
     internal fun applyPlaybackMidi(midi: MidiFile, time: PreparedScoreTime) {
         val api = apiProvider()
         if (api.score !== score) return
@@ -219,7 +226,7 @@ class PlaybackControls(
     internal fun showTone(index: Int) {
         if (!canChooseTone(index)) return
         toneDialog?.dismiss()
-        if (!isSynthesizer()) {
+        if (!mixable()) {
             toneDialog = AlertDialog.Builder(context).setTitle(context.getString(R.string.mix_guitar_tone))
                 .setMessage(context.getString(R.string.mix_tone_needs_synth))
                 .setPositiveButton(context.getString(R.string.mix_switch_to_synth)) { _, _ -> openWhenReady = true; switchToSynthesizer() }
@@ -239,7 +246,7 @@ class PlaybackControls(
     }
 
     internal fun setTone(index: Int, next: GuitarTone): Boolean {
-        if (!isSynthesizer() || !canChooseTone(index)) return false
+        if (!mixable() || !canChooseTone(index)) return false
         val previous = tones[index]
         if (next == previous) return true
         tones[index] = next
@@ -295,7 +302,7 @@ class PlaybackControls(
 
     private fun updateTracks(index: Int, change: (TrackMix) -> TrackMix): Boolean {
         val loaded = score ?: return false
-        if (!isSynthesizer() || index !in tracks.indices) return false
+        if (!mixable() || index !in tracks.indices) return false
         if (linkedTracks(index).all { change(tracks[it]) == tracks[it] }) return true
         beforeMixChange()
         // The synth addresses MIDI channels, not separate audio stems. Keep shared-channel rows linked.
@@ -309,6 +316,7 @@ class PlaybackControls(
             }
         }
         reapply()
+        if (!isSynthesizer()) onVoiceChange()
         refreshTrackWidgets()
         afterMixChange()
         return true
@@ -332,9 +340,10 @@ class PlaybackControls(
     }
 
     fun setTransposition(semitones: Int): Boolean {
-        if (score == null || !isSynthesizer()) return false
+        if (score == null || !mixable()) return false
         transposition = semitones.coerceIn(-12, 12)
         reapply()
+        if (!isSynthesizer()) onVoiceChange()
         return true
     }
     fun setMetronomeEnabled(enabled: Boolean): Boolean {
@@ -383,7 +392,7 @@ class PlaybackControls(
                 .setPositiveButton(context.getString(R.string.common_close), null).show()
             return
         }
-        if (!isSynthesizer()) {
+        if (!mixable()) {
             val content = practiceContent()
             addMetronomeControls(content, countIn = false)
             val live = liveGuitarTracks().sorted()
@@ -413,7 +422,8 @@ class PlaybackControls(
         })
         content.addView(label(context.getString(R.string.mix_transpose_help), false, 12f))
 
-        addMetronomeControls(content, countIn = true)
+        // The count-in belongs to the live synthesizer's player. Beside a recording the metronome is the click.
+        addMetronomeControls(content, countIn = isSynthesizer())
 
         content.addView(label(context.getString(R.string.mix_tracks), true))
         if (tracks.indices.any { linkedTracks(it).size > 1 }) {

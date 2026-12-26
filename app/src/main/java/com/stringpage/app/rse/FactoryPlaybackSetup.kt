@@ -47,6 +47,8 @@ internal class FactoryPlaybackSetup(
         active?.set(true); active = null
         dialog?.dismiss(); if (!closed) busy(false)
     }
+    /** Stops a render that runs in the background, and leaves any dialog as it is. */
+    fun cancelRender() { active?.set(true); active = null }
     fun close() { cancel(); closed = true; worker.shutdownNow() }
 
     fun show(score: Score, settings: Settings, initialTransposition: Int) {
@@ -139,15 +141,15 @@ internal class FactoryPlaybackSetup(
     }
     /** Also used by instrumentation to exercise the same preparation path with a known bank. */
     fun render(score: Score, performance: ScorePerformance, bindings: Map<FactoryScoreRenderer.Route, BankLibrary.Item>,
-        mutedTracks: Set<Int>, transposition: Int) {
-        cancel()
-        val flag = AtomicBoolean(false); active = flag; busy(true)
+        mutedTracks: Set<Int>, transposition: Int, quiet: Boolean = false) {
+        if (quiet) { active?.set(true); active = null } else cancel()
+        val flag = AtomicBoolean(false); active = flag; if (!quiet) busy(true)
         val map = recordingClock()
         rendering(performance, bindings, mutedTracks, transposition)
         val form = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(40,24,40,24) }
         val caption = TextView(activity).apply { text = activity.getString(R.string.factory_reading_samples) }; form.addView(caption)
         val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }; form.addView(progress)
-        dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.factory_preparing_title)).setView(form).setCancelable(false)
+        if (!quiet) dialog = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.factory_preparing_title)).setView(form).setCancelable(false)
             .setNegativeButton(activity.getString(R.string.common_cancel)) { _, _ -> cancel() }.show()
         val guitars = score.tracks.withIndex().filter { GuitarTone.supports(it.value) }.map { it.index }.toSet()
         worker.execute {
@@ -165,7 +167,9 @@ internal class FactoryPlaybackSetup(
                     if (closed || activity.isFinishing || flag.get() || active !== flag || !isCurrent(score)) {
                         result.stems.close()
                     } else {
-                        active = null; dialog?.dismiss(); busy(false); ready(score, result)
+                        active = null
+                        if (!quiet) { dialog?.dismiss(); busy(false) }
+                        ready(score, result)
                     }
                 }
             } catch (error: Exception) { failed(flag, error) }
