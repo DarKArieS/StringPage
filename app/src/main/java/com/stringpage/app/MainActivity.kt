@@ -355,13 +355,14 @@ open class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    homeOpen && score != null -> closeHome()
+                    homeOpen -> guardDocumentChange { finish() }
                     previewRecordingOffset != null -> closeRecordingAlignment()
                     loopPicking -> cancelLoopPick()
                     scoreEntry.closeKeyboard() -> Unit
                     practiceInline -> closePractice()
                     scoreEntry.isOpen -> setScoreEditing(false)
                     fullSheet -> toggleFullSheet()
+                    score != null && !pdfPreview && !loading && !importing -> showHome()
                     else -> guardDocumentChange { finish() }
                 }
             }
@@ -391,6 +392,11 @@ open class MainActivity : AppCompatActivity() {
             withProjects({ projects.list().first { it.id == restoredProject } }) { openProject(it, false) }
             return
         }
+        val reopen = prefs.getString(RESUME_OPEN, null)
+        if (reopen != null && savedInstanceState == null && launchedFromHome() && !DraftStore(this).exists()) {
+            reopenLastScore(reopen)
+            return
+        }
         if (DraftStore(this).exists()) {
             withProjects({ projects.importLegacy() }) { imported ->
                 if (imported != null && !isFinishing && intent.action != Intent.ACTION_VIEW && score == null && !loading) {
@@ -404,6 +410,40 @@ open class MainActivity : AppCompatActivity() {
             openIncoming(intent)
         } else if (pendingReaderSession != null) openUri(Uri.parse(pendingReaderSession!!.document))
         else if (savedInstanceState?.getString("uri") != null) openUri(Uri.parse(savedInstanceState.getString("uri")))
+    }
+
+    /** Reopens the score that was on screen when the app was last left, e.g. after it was swiped away. */
+    private fun reopenLastScore(saved: String) {
+        val kind = saved.substringBefore(':')
+        val value = saved.substringAfter(':')
+        when (kind) {
+            "project" -> withProjects({ projects.list().firstOrNull { it.id == value } }) { revision ->
+                if (revision == null) {
+                    prefs.edit().remove(RESUME_OPEN).apply()
+                    refreshHome()
+                } else openProject(revision, false)
+            }
+            "uri" -> loadFile({ documentReader.read(Uri.parse(value)) }, Uri.parse(value), fromLibrary = true)
+            else -> { prefs.edit().remove(RESUME_OPEN).apply(); refreshHome() }
+        }
+    }
+
+    /** True for a start from the launcher icon, as opposed to a file being opened or the app being driven by tests. */
+    private fun launchedFromHome() =
+        intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+
+    /** Records whether a score is open (rather than the library) so a cold start can return to it. */
+    private fun rememberOpenScore() {
+        if (pdfPreview || loading || importing) return
+        val open = score != null && !homeOpen
+        val project = project
+        val value = when {
+            !open -> null
+            project != null -> "project:${project.id}"
+            documentKey != null -> "uri:$documentKey"
+            else -> null
+        }
+        prefs.edit().apply { if (value == null) remove(RESUME_OPEN) else putString(RESUME_OPEN, value) }.apply()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -845,10 +885,8 @@ open class MainActivity : AppCompatActivity() {
         readerStack.addView(focusTransport, LinearLayout.LayoutParams(-1, dp(50)))
         homeOpen = !pdfPreview
         home = LibraryHome(this, this.library, ::openLibraryScore, { revision ->
-            if (project?.id == revision.id) {
-                closeHome()
-                if (!scoreEntry.isOpen) setScoreEditing(true, keepSource = true)
-            } else openProject(revision, false, edit = true)
+            if (project?.id == revision.id) closeHome()
+            else openProject(revision, false)
         }, ::forgetLibraryScore, { recentUi.refresh() }, ::pickFile, ::showNewScore, ::showRecents, ::manageProjects, ::showMore, ::closeHome)
         root.addView(FrameLayout(this).apply {
             addView(readerStack, FrameLayout.LayoutParams(-1, -1))
@@ -2083,6 +2121,7 @@ open class MainActivity : AppCompatActivity() {
                         updateReaderChrome()
                         refreshHome()
                     }
+                    rememberOpenScore()
                 }
             } catch (e: Throwable) {
                 if (e !is Exception && e !is alphaTab.AlphaTabError) throw e
@@ -2955,6 +2994,7 @@ open class MainActivity : AppCompatActivity() {
         scoreEntry.closeKeyboard()
         rememberProjectPosition()
         homeOpen = true
+        rememberOpenScore()
         updateReaderChrome()
         refreshHome()
     }
@@ -2964,6 +3004,7 @@ open class MainActivity : AppCompatActivity() {
         home.hideInput()
         homeOpen = false
         updateReaderChrome()
+        rememberOpenScore()
     }
 
     private fun openLibraryScore(entry: RecentLibrary.Entry) {
@@ -3594,6 +3635,7 @@ open class MainActivity : AppCompatActivity() {
     override fun onPause() {
         pinch.reset()
         rememberProjectPosition()
+        rememberOpenScore()
         readerMenu.dismiss()
         if (::scoreEntry.isInitialized) scoreEntry.cancelMidiInput()
         if (resumeAfterToneReload != null) resumeAfterToneReload = false
@@ -3623,6 +3665,7 @@ open class MainActivity : AppCompatActivity() {
 
     companion object {
         private var factoryCacheSwept = false
+        private const val RESUME_OPEN = "resumeOpen"
         private const val REQUEST_RECORDING = 14
         const val MAX_FILE = 128 * 1024 * 1024
         internal fun selectedImportUris(data: Intent): List<Uri> = buildList {

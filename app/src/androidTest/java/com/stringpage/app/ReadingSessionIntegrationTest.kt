@@ -79,8 +79,35 @@ class ReadingSessionIntegrationTest {
     }
     @After fun close() {
         ui { activity.finish() };instrument.waitForIdleSync();file.delete()
+        instrument.targetContext.getSharedPreferences("library",android.content.Context.MODE_PRIVATE)
+            .edit().remove("resumeOpen").commit()
     }
-    @Test fun changingThemeFromLibraryStaysOnHomeAndBackReturnsToTheSameScore() {
+    @Test fun leavingWithAScoreOpenReturnsToItOnTheNextColdStart() {
+        val prefs = instrument.targetContext.getSharedPreferences("library", android.content.Context.MODE_PRIVATE)
+        // Closing the window (or swiping the task away) finishes the activity with the score still on screen.
+        ui { activity.finish() }
+        instrument.waitForIdleSync()
+        assertEquals("uri:" + Uri.fromFile(file), prefs.getString("resumeOpen", null))
+        activity = instrument.startActivitySync(Intent(instrument.targetContext, MainActivity::class.java)
+            .setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+        ready()
+        ui {
+            assertFalse(activity.findViewById<LibraryHome>(R.id.library_home).isShown)
+            assertNotNull(api.score)
+        }
+    }
+
+    @Test fun backFromAnOpenScoreReturnsToTheLibrary() {
+        ui {
+            assertFalse(activity.findViewById<LibraryHome>(R.id.library_home).isShown)
+            activity.onBackPressedDispatcher.onBackPressed()
+            assertTrue(activity.findViewById<LibraryHome>(R.id.library_home).isShown)
+            assertFalse(activity.isFinishing)
+        }
+    }
+
+    @Test fun changingThemeFromLibraryStaysOnHomeWithTheSameScoreLoaded() {
         val context = instrument.targetContext
         val originalTheme = ReaderTheme.read(context)
         val next = if (originalTheme == ReaderTheme.Night) ReaderTheme.Forest else ReaderTheme.Night
@@ -94,8 +121,6 @@ class ReadingSessionIntegrationTest {
             ui {
                 val library = activity.findViewById<LibraryHome>(R.id.library_home)
                 assertTrue(library.isShown)
-                activity.onBackPressedDispatcher.onBackPressed()
-                assertFalse(library.isShown)
                 assertEquals(name, api.score!!.title)
                 assertEquals(.75, api.playbackSpeed, .001)
             }
