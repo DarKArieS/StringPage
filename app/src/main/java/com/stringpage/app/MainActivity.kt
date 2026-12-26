@@ -239,6 +239,8 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var barCounter: TextView
     private var displayedBar = 0
     private lateinit var masterVolume: SeekBar
+    private lateinit var recordingLevel: View
+    private lateinit var synthLevel: View
     private lateinit var fullScreen: Button
     private lateinit var inlineFrom: EditText
     private lateinit var inlineTo: EditText
@@ -803,12 +805,12 @@ open class MainActivity : AppCompatActivity() {
             })
         }
         sound.addView(masterVolume, LinearLayout.LayoutParams(-1, dp(32)))
-        sound.addLevelSlider(R.string.mix_recording_level, R.string.mix_recording_level_description, R.id.mix_recording_level,
+        recordingLevel = sound.addLevelSlider(R.string.mix_recording_level, R.string.mix_recording_level_description, R.id.mix_recording_level,
             MixLevels.recordingRange, MixLevels.recordingDb) { db ->
             MixLevels.setRecordingDb(this, db)
             embedded.applyVolume()
         }
-        sound.addLevelSlider(R.string.mix_synth_level, R.string.mix_synth_level_description, R.id.mix_synth_level,
+        synthLevel = sound.addLevelSlider(R.string.mix_synth_level, R.string.mix_synth_level_description, R.id.mix_synth_level,
             MixLevels.synthRange, MixLevels.synthDb) { db -> MixLevels.setSynthDb(this, db) }
         audioDetails = text(getString(R.string.reader_no_score), 11f, muted).apply { setLineSpacing(dp(3).toFloat(), 1f) }
         sound.addView(button(getString(R.string.audio_details)) { showAudioDetails() }.apply {
@@ -926,11 +928,13 @@ open class MainActivity : AppCompatActivity() {
     /** A trim slider in whole decibels, 0 dB being the loudness-aligned reference. */
     private fun LinearLayout.addLevelSlider(
         title: Int, description: Int, viewId: Int, range: IntRange, initial: Int, changed: (Int) -> Unit
-    ) {
+    ): View {
         fun label(db: Int) = getString(title, if (db > 0) "+$db" else db.toString())
         val heading = sectionLabel(label(initial))
-        addView(heading)
-        addView(SeekBar(this@MainActivity).apply {
+        val block = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+        addView(block, LinearLayout.LayoutParams(-1, -2))
+        block.addView(heading)
+        block.addView(SeekBar(this@MainActivity).apply {
             id = viewId
             max = range.last - range.first; progress = initial - range.first
             contentDescription = getString(description)
@@ -945,6 +949,7 @@ open class MainActivity : AppCompatActivity() {
                 override fun onStopTrackingTouch(view: SeekBar?) {}
             })
         }, LinearLayout.LayoutParams(-1, dp(32)))
+        return block
     }
     private fun numberField(label: String) = EditText(this).apply {
         inputType = android.text.InputType.TYPE_CLASS_NUMBER; setSingleLine(); textSize = 16f
@@ -953,7 +958,15 @@ open class MainActivity : AppCompatActivity() {
         background = AppUi.surface(this@MainActivity, AppUi.control, 8, AppUi.line)
     }
 
+    /** The recording level means nothing without a recording, and the sound font level nothing for the factory samples. */
+    private fun updateMixControls() {
+        if (!::recordingLevel.isInitialized) return
+        recordingLevel.visibility = if (hasAudio) View.VISIBLE else View.GONE
+        synthLevel.visibility = if (factoryMode && !hasAudio) View.GONE else View.VISIBLE
+    }
+
     private fun updateReaderChrome() {
+        updateMixControls()
         val loaded = score != null
         val compact = currentHeight in 1..420
         compactKeyboardVisible = compact && scoreEntry.isKeyboardOpen
@@ -2459,6 +2472,7 @@ open class MainActivity : AppCompatActivity() {
         liveAmp = audio
         factoryMode = factory != null
         factoryNoteCount = factory?.noteCount ?: 0
+        updateMixControls()
         audioMode = true; midiReady = externalWasReady
         resumeAfterToneReload = resume
         pendingReaderSession = session
@@ -2607,6 +2621,7 @@ open class MainActivity : AppCompatActivity() {
             hasAudio = raw != null
             audioMode = hasAudio
             factoryMode = false
+            updateMixControls()
             scoreVoice = ScoreVoice.GeneralUser; lastFactory = null; voiceKey = null
             trainer.stop()
             source.text = sourceLabel()
@@ -3362,6 +3377,7 @@ open class MainActivity : AppCompatActivity() {
         pendingReaderSession=session
         audioMode = useEmbedded && hasAudio
         factoryMode = false
+        updateMixControls()
         embeddedReady=false
         trainer.stop()
         setControlsReady(false); midiReady = audioMode && externalWasReady
