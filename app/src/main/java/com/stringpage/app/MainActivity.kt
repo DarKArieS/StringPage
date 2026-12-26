@@ -3053,6 +3053,28 @@ open class MainActivity : AppCompatActivity() {
         }.joinToString("  ·  ") else ""
         home.refresh(score != null, uri, prefs.getString("lastProject", null), hint)
         withProjects({ projects.list() }) { home.setProjects(it) }
+        pruneLibrary()
+    }
+
+    private var pruning = false
+
+    /** Drops library scores whose file no longer exists, so the shelf never lists a score that cannot open. */
+    private fun pruneLibrary() {
+        if (pruning) return
+        val entries = library.catalog()
+        if (entries.isEmpty()) return
+        pruning = true
+        Thread {
+            val gone = runCatching { LibraryAvailability.missing(this, entries) }.getOrDefault(emptySet())
+            runOnUiThread {
+                pruning = false
+                if (gone.isEmpty() || isDestroyed) return@runOnUiThread
+                library.remove(gone, fromCatalog = true)
+                gone.forEach(::forgetLibraryScore)
+                Toast.makeText(this, getString(R.string.library_pruned, gone.size), Toast.LENGTH_SHORT).show()
+                refreshHome()
+            }
+        }.start()
     }
 
     internal fun showHome() {

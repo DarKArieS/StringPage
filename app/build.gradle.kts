@@ -252,7 +252,7 @@ android {
         targetSdk = 36
         versionCode = 74
         versionName = "1.39.12"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.stringpage.app.IsolatedTestRunner"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
     }

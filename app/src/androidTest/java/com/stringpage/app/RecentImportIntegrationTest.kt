@@ -113,6 +113,32 @@ class RecentImportIntegrationTest {
         }
     }
 
+    @Test fun openingTheLibraryDropsScoresWhoseFileIsGoneAndKeepsTheRest() {
+        val kept = gp("still-here.gp")
+        val lost = gp("deleted-later.gp")
+        val store = RecentLibrary(prefs)
+        fun entry(file: File) = RecentLibrary.Entry(Uri.fromFile(file).toString(), file.nameWithoutExtension, file.name)
+        ui { activity.openUri(Uri.fromFile(kept)) }
+        await("score open") { activity.findViewById<Button>(R.id.play_pause).isEnabled }
+        store.addBatch(listOf(entry(lost)))
+        store.toggleFavorite(entry(lost).uri)
+        store.savePlaylist("Gone", include = entry(lost).uri)
+        assertTrue(lost.delete())
+        ui { activity.showHome() }
+        await("missing score pruned") { store.catalog().map { it.uri } == listOf(entry(kept).uri) }
+        assertEquals(listOf(entry(kept).uri), store.entries().map { it.uri })
+        assertTrue(store.favorites().isEmpty())
+        assertTrue(store.playlists().single().members.isEmpty())
+        // The list on screen follows.
+        val home = ui { activity.findViewById<LibraryHome>(R.id.library_home) }
+        val list = ui { home.findViewById<ListView>(R.id.library_rows) }
+        await("shelf shows one score") { list.count == 2 }
+        assertTrue(LibraryAvailability.gone(context, entry(lost).uri))
+        assertFalse(LibraryAvailability.gone(context, entry(kept).uri))
+        // A document whose provider is not installed cannot be opened either.
+        assertTrue(LibraryAvailability.gone(context, "content://no.such.provider/document/1"))
+    }
+
     @Test fun collapsePersistsAndRemovingCurrentBookmarkKeepsScoreAndFile() {
         val file = gp("remove-bookmark.gp")
         ui { activity.openUri(Uri.fromFile(file)) }
