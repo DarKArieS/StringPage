@@ -20,11 +20,13 @@ import alphaTab.model.Score
 import alphaTab.synth.AlphaSynthAudioExporter
 import alphaTab.synth.AudioExportOptions
 import java.io.File
+import java.lang.ref.SoftReference
 import java.util.concurrent.atomic.AtomicLong
 
 /** Prepares the audio input once. Amplifier edits reuse these time-aligned stems. */
-internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArray) {
-    private val font by lazy { Uint8Array(soundFont().asUByteArray()) }
+internal class SynthAmpMix(private val directory: File, private val readFont: () -> ByteArray) {
+    /** The sound font is 30 MB. It is shared and held softly, so the heap can take it back and it is read again when needed. */
+    private fun font(): Uint8Array = sharedFont?.get() ?: Uint8Array(readFont().asUByteArray()).also { sharedFont = SoftReference(it) }
 
     fun prepare(
         score: Score, settings: Settings, tones: List<GuitarTone>, transpose: Int,
@@ -63,8 +65,6 @@ internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArr
         try {
             fun render(slots: Set<Int>, cleanDry: Boolean): PcmStem {
                 checkActive()
-                // Each stem parses the whole sound font again. Let the last one go first, or the two overlap.
-                if (files.isNotEmpty()) System.gc()
                 val file = File.createTempFile("amp-dry-", ".pcm", directory).also(files::add)
                 val stem = writeStem(selectMidi(midi, slots, cleanDry, warped), pitches, transpose, file, sampleRate) { frames ->
                     checkActive()
@@ -218,7 +218,7 @@ internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArr
             masterVolume = 1.0
         })
         exporter.loadMidiFile(midi)
-        exporter.loadSoundFont(font)
+        exporter.loadSoundFont(font())
         exporter.applyTranspositionPitches(pitches)
         if (transpose != 0) {
             val channels = midi.events.filterIsInstance<ProgramChangeEvent>().map { it.channel }.distinct()
@@ -249,6 +249,7 @@ internal class SynthAmpMix(private val directory: File, soundFont: () -> ByteArr
     }
 
     companion object {
+        @Volatile private var sharedFont: SoftReference<Uint8Array>? = null
         private const val SAMPLE_RATE = 44100
         /** The silent run-in before a render's first note takes no time worth correcting for: 6e10 bpm. */
         private const val HEAD_MICROS_PER_QUARTER = 0.001
