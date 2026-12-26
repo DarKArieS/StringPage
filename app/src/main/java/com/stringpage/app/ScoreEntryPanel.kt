@@ -189,9 +189,9 @@ internal class ScoreEntryPanel(
             if (beat != null) select(beat, byMidi = true)
         }
         val location = selected
-        if (location == null) {
+        if (location == null || percussionSelected()) {
             midiQueue.clear()
-            message(activity.getString(R.string.entry_choose_beat))
+            message(activity.getString(if (location == null) R.string.entry_choose_beat else R.string.entry_percussion_read_only))
             return
         }
         val chord = midiQueue.removeFirst()
@@ -207,7 +207,7 @@ internal class ScoreEntryPanel(
     }
 
     fun tap(beat: Beat, note: Note?) {
-        if (!ready || !select(beat, note) || note == null || keyboard.isOpen) return
+        if (!ready || !select(beat, note) || note == null || keyboard.isOpen || percussionSelected()) return
         if (note.isStringed) enterFret(direct = true) else enterPitch()
     }
 
@@ -224,13 +224,17 @@ internal class ScoreEntryPanel(
         if (!byMidi) cancelMidiInput()
         val bar = beat.voice.bar
         val staff = bar.staff
-        if (staff.isPercussion) {
-            resetSelection()
-            label.text = activity.getString(R.string.entry_choose_pitched_staff)
-            return false
-        }
         val address = BasicScoreEditor.BeatAddress(staff.track.index.toInt(), staff.index.toInt(), bar.index.toInt(),
             beat.voice.index.toInt(), beat.index.toInt())
+        if (staff.isPercussion) {
+            // Drum beats can be selected to target bars and navigate; their notes stay read-only.
+            val noteIndex = note?.let { beat.notes.toList().indexOf(it).takeIf { index -> index >= 0 } }
+            if (selected?.beat != address) keyboard.clearDigits()
+            keyboard.close()
+            selected = Selection(address, 0, noteIndex)
+            refresh()
+            return true
+        }
         val hit = note?.takeIf { it.isStringed } ?: beat.notes.firstOrNull { it.isStringed }
         val stringNumber = if (keepString) selected?.string ?: staff.tuning.length.toInt()
         else hit?.string?.toInt() ?: selected?.string ?: staff.tuning.length.toInt()
@@ -253,7 +257,8 @@ internal class ScoreEntryPanel(
         val current = selected
         val beat = current?.let { resolve(it.beat) }
         val stringed = (current?.string ?: 0) > 0
-        val note = current?.let(::selectedNote)
+        val percussion = beat?.voice?.bar?.staff?.isPercussion == true
+        val note = current?.let(::selectedNote)?.takeUnless { percussion }
         if (beat == null) {
             selected = null
             keyboard.close()
@@ -261,7 +266,8 @@ internal class ScoreEntryPanel(
             voice.text = activity.getString(R.string.reader_tracks)
         } else {
             val lane = current.beat.voice + 1
-            val suffix = if (stringed) {
+            val suffix = if (percussion) activity.getString(R.string.entry_percussion_read_only)
+            else if (stringed) {
                 val number = beat.voice.bar.staff.tuning.length.toInt() - current.string + 1
                 val fret = note?.let { activity.getString(R.string.keypad_fret_value, it.fret.toInt()) } ?: activity.getString(R.string.entry_no_note)
                 string.text = activity.getString(R.string.entry_string_number, number)
@@ -282,22 +288,26 @@ internal class ScoreEntryPanel(
             staff != null && staff.tuning.length == 0.0 -> activity.getString(R.string.edit_enter_pitch)
             else -> activity.getString(R.string.edit_enter_fret)
         }
-        enable(fret, keyboard.isOpen || ready && beat != null)
-        enable(string, ready && beat != null && stringed)
-        keyboard.updateReady(ready && beat != null)
-        enable(rhythm, ready && beat?.isEmpty == false)
-        for (button in listOf(technique, remove)) enable(button, ready && note != null)
-        enable(rest, ready && (beat?.notes?.length ?: 0.0) > 0)
+        // A drum beat is selectable for navigation and score settings only.
+        val writable = ready && beat != null && !percussion
+        enable(fret, keyboard.isOpen || writable)
+        enable(string, writable && stringed)
+        keyboard.updateReady(writable)
+        enable(rhythm, writable && beat?.isEmpty == false)
+        for (button in listOf(technique, remove)) enable(button, writable && note != null)
+        enable(rest, writable && (beat?.notes?.length ?: 0.0) > 0)
         enable(undo, ready && editor.canUndo)
         enable(redo, ready && editor.canRedo)
         enable(structure, ready && score() != null)
         enable(export, ready && score() != null)
         enable(midi, score() != null)
-        enable(copy, ready && beat != null)
-        enable(paste, ready && beat != null && editor.hasClipboard)
+        enable(copy, writable)
+        enable(paste, writable && editor.hasClipboard)
         enable(voice, ready && currentStaff()?.isPercussion == false)
         selectionChanged()
     }
+
+    private fun percussionSelected() = selected?.let { resolve(it.beat) }?.voice?.bar?.staff?.isPercussion == true
 
     private fun currentStaff(): alphaTab.model.Staff? {
         val address = selected?.beat
@@ -779,6 +789,11 @@ internal class ScoreEntryPanel(
             event.isCtrlPressed && key == KeyEvent.KEYCODE_Z -> edit { if (event.isShiftPressed) editor.redo() else editor.undo() }
             event.isCtrlPressed && key == KeyEvent.KEYCODE_Y -> edit { editor.redo() }
             selected == null || event.isCtrlPressed || event.isAltPressed -> return false
+            percussionSelected() -> when (key) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> move(-1)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> move(1)
+                else -> return false
+            }
             keyboard.isOpen && selected?.string != 0 && key == KeyEvent.KEYCODE_DEL -> keyboard.deleteDigit()
             keyboard.isOpen && selected?.string != 0 && (key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_NUMPAD_ENTER) -> keyboard.commitFret()
             keyboard.isOpen && selected?.string != 0 && event.unicodeChar.toChar() in '0'..'9' ->

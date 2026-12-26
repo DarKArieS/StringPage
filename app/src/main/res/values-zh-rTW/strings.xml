@@ -741,7 +741,7 @@
     <string name="entry_midi_busy">錄入暫忙，請稍候再彈。</string>
     <string name="entry_choose_beat">請選擇要錄入的拍。</string>
     <string name="entry_end_of_voice">已到聲部末尾，可插入小節或選擇另一拍。</string>
-    <string name="entry_choose_pitched_staff">請選擇有音高的譜表</string>
+    <string name="entry_percussion_read_only">鼓譜只能選取，暫不支援編輯音符</string>
     <string name="entry_hide_keyboard">收起鍵盤</string>
     <string name="entry_clef_treble">高音</string>
     <string name="entry_clef_bass">低音</string>
