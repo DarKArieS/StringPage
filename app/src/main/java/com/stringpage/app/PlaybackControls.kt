@@ -4,6 +4,8 @@ package com.stringpage.app
 
 import alphaTab.AlphaTabApiBase
 import alphaTab.AlphaTabView
+import alphaTab.midi.ControlChangeEvent
+import alphaTab.midi.ControllerType
 import alphaTab.midi.MidiFile
 import alphaTab.model.Score
 import android.app.AlertDialog
@@ -79,6 +81,8 @@ class PlaybackControls(
     private var updatingWidgets = false
     private data class TrackWidgets(val slider: SeekBar, val volume: TextView, val mute: CheckBox, val solo: CheckBox, val tone: Button?)
     private val widgets = mutableMapOf<Int, TrackWidgets>()
+    /** First channel-volume (CC7) value per MIDI channel in the MIDI the synthesizer is playing. */
+    private val loadedChannelVolume = HashMap<Double, Double>()
 
     fun reset(newScore: Score, preservePractice: Boolean = false) {
         close()
@@ -147,7 +151,37 @@ class PlaybackControls(
         if (api.score !== score) return
         val synth = isSynthesizer()
         if (synth) toneMidi?.apply(midi, api.settings, tones)
+        captureChannelVolumes(midi)
         api.tickCache?.masterBars?.let { metronome.prepare(midi, it, time, synth) }
+    }
+
+    /**
+     * alphaTab already writes each track's volume into the MIDI as CC7. The live slider
+     * goes through the channel mix volume, so it only applies the change against that
+     * baked value. Applying the track volume there again would count it twice.
+     */
+    private fun captureChannelVolumes(midi: MidiFile) {
+        loadedChannelVolume.clear()
+        for (event in midi.events) {
+            if (event !is ControlChangeEvent || event.controller != ControllerType.VolumeCoarse) continue
+            if (event.channel in loadedChannelVolume) continue
+            // A silent start can't be scaled up. Open the channel and let the mix volume silence it instead.
+            if (event.value < 8.0) event.value = 127.0
+            loadedChannelVolume[event.channel] = event.value
+        }
+    }
+
+    private fun channelMixVolume(channel: Double, volume: Double): Double {
+        val loaded = loadedChannelVolume[channel] ?: return volume
+        return channelGain(channelVolumeValue(volume * 16.0)) / channelGain(loaded)
+    }
+
+    private fun channelVolumeValue(volume: Double) = maxOf(-1.0, minOf(32767.0, volume * 8.0 - 1.0)) + 1.0
+
+    // TinySoundFont: midiVolume = (coarse << 7) | 127, gain = (midiVolume / 16383)^3.
+    private fun channelGain(coarse: Double): Double {
+        val midiVolume = ((coarse.toInt() shl 7) or 127) and 0xffff
+        return Math.pow(midiVolume / 16383.0, 3.0)
     }
 
     internal fun mediaMetronome(map: MetronomeTimeMap) = metronome.clock(map)
@@ -237,7 +271,7 @@ class PlaybackControls(
         for ((index, track) in loaded.tracks.withIndex()) {
             val state = tracks[index]
             for (channel in routes[index].all) {
-                player.setChannelVolume(channel, state.volume)
+                player.setChannelVolume(channel, channelMixVolume(channel, state.volume))
                 player.setChannelMute(channel, state.muted)
                 player.setChannelSolo(channel, state.solo)
                 player.setChannelTranspositionPitch(channel, if (track.isPercussion) 0.0 else transposition.toDouble())
@@ -312,7 +346,7 @@ class PlaybackControls(
     }
     fun setMetronomeVolume(volume: Double): Boolean {
         if (score == null || !volume.isFinite()) return false
-        metronomeVolume = volume.coerceIn(0.0, 1.0)
+        metronomeVolume = volume.coerceIn(0.0, MetronomeClick.MAX_VOLUME)
         updateMetronomeVolume()
         return true
     }
@@ -443,8 +477,8 @@ class PlaybackControls(
 
     private fun addMetronomeControls(content: LinearLayout, countIn: Boolean) {
         if (countIn) content.addView(label(context.getString(R.string.mix_metronome_heading), true))
-        val metroVolumeLabel = label(context.getString(R.string.metronome_volume, (metronomeVolume * 100).toInt()))
-        val metroVolumeSlider = slider(100, (metronomeVolume * 100).toInt(), context.getString(R.string.metronome_volume_description)) { value ->
+        val metroVolumeLabel = label(context.getString(R.string.metronome_volume, (metronomeVolume * 100).roundToInt()))
+        val metroVolumeSlider = slider((MetronomeClick.MAX_VOLUME * 100).roundToInt(), (metronomeVolume * 100).roundToInt(), context.getString(R.string.metronome_volume_description)) { value ->
             setMetronomeVolume(value / 100.0); metroVolumeLabel.text = context.getString(R.string.metronome_volume, value)
         }
         metroVolumeSlider.isEnabled = metronomeEnabled

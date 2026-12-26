@@ -44,7 +44,7 @@ internal class ReaderMetronomePanel(context: Context, private val practice: Play
     }
     private val volumeLabel = TextView(context).apply { textSize = 13f; setTextColor(AppUi.muted) }
     private val volume = SeekBar(context).apply {
-        max = 100
+        max = (MetronomeClick.MAX_VOLUME * 100).roundToInt()
         contentDescription = context.getString(R.string.metronome_volume_description)
         setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar?, value: Int, user: Boolean) {

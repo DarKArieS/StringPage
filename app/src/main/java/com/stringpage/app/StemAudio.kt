@@ -18,9 +18,14 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToLong
 
-/** Streams the mix, with the Android playback head as the score's clock. */
+/**
+ * Streams the mix, with the Android playback head as the score's clock.
+ * [synthBus] marks stems rendered from GeneralUser GS (the amp source). They take the
+ * same bus gain and limiter as the live synthesizer, so the "MIDI synthesis" trim covers them.
+ */
 internal class StemAudio(
-    private val stems: AmpStems, initial: Map<Int, GuitarAmpSettings>, private val failed: (Exception) -> Unit
+    private val stems: AmpStems, initial: Map<Int, GuitarAmpSettings>, private val synthBus: Boolean = false,
+    private val failed: (Exception) -> Unit
 ) : IExternalMediaHandler, Closeable {
     private val ui = Handler(Looper.getMainLooper())
     private val thread = HandlerThread("StringPage guitar audio", Process.THREAD_PRIORITY_AUDIO).apply { start() }
@@ -29,6 +34,7 @@ internal class StemAudio(
     private val samples = FloatArray(BLOCK * 2)
     private var mixer: LiveAmpMixer? = null
     private var metronome: StemMetronome? = null
+    private val limiter = if (synthBus) BusLimiter(stems.sampleRate) else null
     private var track: AudioTrack? = null
     private var sourceStart = 0L
     private var written = 0L
@@ -179,6 +185,7 @@ internal class StemAudio(
             blockOffset = 0
             endingTail = null
             metronome?.reset()
+            limiter?.reset()
             mixer?.seek(frame, settings)
             if (workerPlaying) startDevice(device)
             ui.post { if (!closed && epoch == seekEpoch) output?.updatePosition(ms(frame)) }
@@ -252,6 +259,7 @@ internal class StemAudio(
                     }
                     mixer?.read(samples, count, controls, renderSpeed)
                     if (loop != null) fadeLoopEdges(frame, count, loop)
+                    limiter?.process(samples, 0, count, MixLevels.synthGain)
                     metronome?.mix(samples, frame, count, renderSpeed)
                     nextSourceFrame = frame + count
                     if (loop == null && nextSourceFrame == end) endingTail = mixer?.tailFrames(end, renderSpeed) ?: 0
@@ -262,6 +270,7 @@ internal class StemAudio(
                     if (frame < tailEnd) {
                         val tailCount = minOf(BLOCK.toLong(), tailEnd - frame).toInt()
                         mixer?.read(samples, tailCount, settings, renderSpeed)
+                        limiter?.process(samples, 0, tailCount, MixLevels.synthGain)
                         val fadeFrames = (sampleRate * renderSpeed * 0.02).toInt().coerceAtLeast(1)
                         for (offset in 0 until tailCount) {
                             val gain = ((tailEnd - frame - offset - 1).toDouble() / fadeFrames).coerceAtMost(1.0).toFloat()

@@ -78,6 +78,9 @@ open class MainActivity : AppCompatActivity() {
     }
     private val themeChange by lazy { ViewModelProvider(this)[ThemeChangeModel::class.java] }
     private val io = Executors.newSingleThreadExecutor()
+    // Decoding a recording for loudness takes seconds. Keep it off the file loader queue.
+    private val loudnessWorker = Executors.newSingleThreadExecutor()
+    @Volatile private var loudnessRequest = 0
     private var generation = 0
     private var loading = false
     private var score: Score? = null
@@ -306,6 +309,7 @@ open class MainActivity : AppCompatActivity() {
         theme = ReaderTheme.read(this)
         theme.applyTo(this)
         super.onCreate(savedInstanceState)
+        MixLevels.load(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val themeRestart = themeChange.consume()
         selectedPracticeTab = PracticeTab.entries.firstOrNull { it.name == readerPanels.getString("practice-tab", null) } ?: PracticeTab.Speed
@@ -739,6 +743,13 @@ open class MainActivity : AppCompatActivity() {
             })
         }
         sound.addView(masterVolume, LinearLayout.LayoutParams(-1, dp(32)))
+        sound.addLevelSlider(R.string.mix_recording_level, R.string.mix_recording_level_description, R.id.mix_recording_level,
+            MixLevels.recordingRange, MixLevels.recordingDb) { db ->
+            MixLevels.setRecordingDb(this, db)
+            embedded.applyVolume()
+        }
+        sound.addLevelSlider(R.string.mix_synth_level, R.string.mix_synth_level_description, R.id.mix_synth_level,
+            MixLevels.synthRange, MixLevels.synthDb) { db -> MixLevels.setSynthDb(this, db) }
         audioDetails = text(getString(R.string.reader_no_score), 11f, muted).apply { setLineSpacing(dp(3).toFloat(), 1f) }
         sound.addView(button(getString(R.string.audio_details)) { showAudioDetails() }.apply {
             AppUi.iconButton(this, "info", muted, 16)
@@ -852,6 +863,30 @@ open class MainActivity : AppCompatActivity() {
 
     private fun sectionLabel(value: String, color: Int = muted) = text(value, 12f, color).apply {
         typeface = AppUi.medium; setPadding(0, dp(14), 0, dp(7))
+    }
+
+    /** A trim slider in whole decibels, 0 dB being the loudness-aligned reference. */
+    private fun LinearLayout.addLevelSlider(
+        title: Int, description: Int, viewId: Int, range: IntRange, initial: Int, changed: (Int) -> Unit
+    ) {
+        fun label(db: Int) = getString(title, if (db > 0) "+$db" else db.toString())
+        val heading = sectionLabel(label(initial))
+        addView(heading)
+        addView(SeekBar(this@MainActivity).apply {
+            id = viewId
+            max = range.last - range.first; progress = initial - range.first
+            contentDescription = getString(description)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(view: SeekBar?, value: Int, user: Boolean) {
+                    val db = value + range.first
+                    heading.text = label(db)
+                    stateDescription = label(db)
+                    if (user) changed(db)
+                }
+                override fun onStartTrackingTouch(view: SeekBar?) {}
+                override fun onStopTrackingTouch(view: SeekBar?) {}
+            })
+        }, LinearLayout.LayoutParams(-1, dp(32)))
     }
     private fun numberField(label: String) = EditText(this).apply {
         inputType = android.text.InputType.TYPE_CLASS_NUMBER; setSingleLine(); textSize = 16f
@@ -2241,7 +2276,7 @@ open class MainActivity : AppCompatActivity() {
         midiReady = false; pendingReaderSession = null; restoreRequestedTick = null; restoreTick = null
         pausePlayback(); embedded.release(); embeddedReady = false
         liveAmp?.close()
-        val audio = StemAudio(stems, settings) { error ->
+        val audio = StemAudio(stems, settings, synthBus = factory == null) { error ->
             pausePlayback()
             switchSource(false)
             showError(getString(R.string.error_title_amp_playback), error)
@@ -3026,8 +3061,23 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun measureRecording(file: File) {
+        val request = ++loudnessRequest
+        loudnessWorker.execute {
+            val lufs = runCatching {
+                val key = RecordingLoudness.key(file)
+                RecordingLoudness.cached(this, key) ?: RecordingLoudness.measure(file) { request != loudnessRequest }
+                    ?.also { RecordingLoudness.store(this, key, it) }
+            }.getOrNull()
+            runOnUiThread {
+                if (request == loudnessRequest && embeddedFile === file && !isDestroyed) embedded.setLoudness(lufs)
+            }
+        }
+    }
+
     private fun prepareEmbedded(file: File) {
         try {
+            measureRecording(file)
             embedded.load(file, savedRecordingOffset) {
                 embeddedReady = true
                 bindEmbeddedOutput()
@@ -3398,7 +3448,7 @@ open class MainActivity : AppCompatActivity() {
         if (bankLibraryDelegate.isInitialized()) bankLibrary.close()
         if (midiInputDelegate.isInitialized()) midiInput.close()
         batchCancellation?.set(true); batchDialog?.dismiss(); recentUi.close()
-        generation++; io.shutdown(); unregisterReceiver(unplugged)
+        generation++; io.shutdown(); loudnessRequest++; loudnessWorker.shutdown(); unregisterReceiver(unplugged)
         embedded.release(); embeddedFile?.delete()
         liveAmp?.close()
         practice.destroy()

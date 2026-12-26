@@ -138,6 +138,53 @@ abstract class AlphaTabReaderMetronomeVisitor : AsmClassVisitorFactory<Instrumen
         }
 }
 
+// Route live synthesizer output through StringPage's GeneralUser GS bus (gain, limiter and
+// practice click), see AlphaTabSynthBus. Exporters call the synthesizer directly and stay raw.
+abstract class AlphaTabSynthBusVisitor : AsmClassVisitorFactory<InstrumentationParameters.None> {
+    override fun isInstrumentable(classData: ClassData) =
+        classData.className == "alphaTab.synth.AlphaSynthBase" || classData.className == "alphaTab.synth.synthesis.TinySoundFont"
+
+    override fun createClassVisitor(classContext: ClassContext, nextClassVisitor: ClassVisitor): ClassVisitor =
+        object : ClassVisitor(Opcodes.ASM9, nextClassVisitor) {
+            private val owner = classContext.currentClassData.className
+            private val hook = "com/stringpage/app/AlphaTabSynthBus"
+            private val synth = "alphaTab/synth/IAudioSampleSynthesizer"
+            private val event = "alphaTab/synth/synthesis/SynthEvent"
+            private val render = "(LalphaTab/core/ecmaScript/Float32Array;DD)LalphaTab/collections/List;"
+            private var replacements = 0
+
+            override fun visitMethod(
+                access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<out String>?
+            ): MethodVisitor {
+                val method = super.visitMethod(access, name, descriptor, signature, exceptions)
+                val sampleRequest = owner == "alphaTab.synth.AlphaSynthBase" && name == "onSampleRequest" && descriptor == "()V"
+                val fill = owner == "alphaTab.synth.synthesis.TinySoundFont" && name == "_fillWorkingBuffer"
+                if (!sampleRequest && !fill) return method
+                return object : MethodVisitor(Opcodes.ASM9, method) {
+                    override fun visitMethodInsn(opcode: Int, target: String, called: String, type: String, isInterface: Boolean) {
+                        when {
+                            sampleRequest && opcode == Opcodes.INVOKEINTERFACE && target == synth &&
+                                called == "synthesize" && type == render -> {
+                                replacements++
+                                super.visitMethodInsn(Opcodes.INVOKESTATIC, hook, "synthesize", "(L$synth;${render.drop(1)}", false)
+                            }
+                            fill && opcode == Opcodes.INVOKEVIRTUAL && target == event && called == "isMetronome" && type == "()Z" -> {
+                                replacements++
+                                super.visitMethodInsn(Opcodes.INVOKESTATIC, hook, "metronome", "(L$event;)Z", false)
+                            }
+                            else -> super.visitMethodInsn(opcode, target, called, type, isInterface)
+                        }
+                    }
+                }
+            }
+
+            override fun visitEnd() {
+                check(replacements == 1) { "Unexpected alphaTab 1.8.4 layout in $owner" }
+                super.visitEnd()
+            }
+        }
+}
+
 // alphaTab 1.8.4 copies the entire asset through an expanding output stream, toByteArray()
 // and another Arrays.copyOf(). Keep its worker and resource selection, replace only that callback.
 abstract class AlphaTabSoundFontVisitor : AsmClassVisitorFactory<InstrumentationParameters.None> {
@@ -189,6 +236,9 @@ androidComponents.onVariants { variant ->
     ) {}
     variant.instrumentation.transformClassesWith(
         AlphaTabReaderMetronomeVisitor::class.java, InstrumentationScope.ALL
+    ) {}
+    variant.instrumentation.transformClassesWith(
+        AlphaTabSynthBusVisitor::class.java, InstrumentationScope.ALL
     ) {}
 }
 

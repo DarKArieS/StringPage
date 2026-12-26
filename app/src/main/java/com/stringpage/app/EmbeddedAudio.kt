@@ -7,10 +7,13 @@ import alphaTab.synth.IExternalMediaSynthOutput
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.PlaybackParams
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import java.io.File
+import kotlin.math.log10
+import kotlin.math.roundToInt
 
 /** Owns Android's audio lifecycle, keeping the recording clock as the source of truth. */
 class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHandler {
@@ -21,6 +24,8 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
     private var rate = 1.0
     private var appliedRate = 1.0
     private var volume = 1.0
+    private var loudnessLufs: Double? = null
+    private var enhancer: LoudnessEnhancer? = null
     private var recordingOffsetMs = 0
     private var pendingSeek: Long? = null
     private var queuedSeek: Long? = null
@@ -121,6 +126,7 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
 
     fun load(file: File, offsetMs: Int = 0, onReady: () -> Unit) {
         release()
+        loudnessLufs = null
         recordingOffsetMs = offsetMs
         rate = 1.0
         appliedRate = 1.0
@@ -169,7 +175,30 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
         }
     override var masterVolume: Double
         get() = volume
-        set(value) { volume = value; if (ready) media?.setVolume(value.toFloat(), value.toFloat()) }
+        set(value) { volume = value; applyVolume() }
+
+    /** Measured integrated loudness of the loaded file, or null while unknown. */
+    internal fun setLoudness(lufs: Double?) {
+        loudnessLufs = lufs
+        applyVolume()
+    }
+
+    /** Re-reads [MixLevels] after the user moves the recording trim. */
+    internal fun applyVolume() {
+        val current = media ?: return
+        if (!ready) return
+        val gain = volume * MixLevels.recordingGain(loudnessLufs)
+        val direct = gain.coerceAtMost(1.0).toFloat()
+        current.setVolume(direct, direct)
+        // MediaPlayer cannot amplify. Quiet recordings get the rest from the platform's limiting booster.
+        val boost = if (gain > 1.0) (2000 * log10(gain)).roundToInt() else 0
+        if (boost == 0 && enhancer == null) return
+        val effect = enhancer ?: runCatching { LoudnessEnhancer(current.audioSessionId) }.getOrNull()?.also { enhancer = it } ?: return
+        runCatching {
+            effect.setTargetGain(boost)
+            effect.enabled = boost > 0
+        }
+    }
 
     override fun seekTo(time: Double) = requestSeek(time + recordingOffsetMs)
     private fun requestSeek(time: Double) {
@@ -224,6 +253,7 @@ class EmbeddedAudio(private val failed: (Throwable) -> Unit) : IExternalMediaHan
         main.removeCallbacks(poll); main.removeCallbacks(dispatchSeek); ready = false; playRequested = false
         pendingSeek = null; queuedSeek = null
         output = null
+        enhancer?.release(); enhancer = null
         media?.release(); media = null
     }
 }

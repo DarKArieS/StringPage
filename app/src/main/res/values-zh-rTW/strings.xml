@@ -146,6 +146,10 @@
     <string name="mix_volume_and_mix">音量與混音</string>
     <string name="mix_master_volume">主音量</string>
     <string name="mix_playback_volume">播放音量</string>
+    <string name="mix_recording_level">原曲混音 %1$s dB</string>
+    <string name="mix_recording_level_description">原曲混音音量，0 dB 為響度對齊後的基準</string>
+    <string name="mix_synth_level">樂譜 MIDI 合成（GeneralUser GS）總音量 %1$s dB</string>
+    <string name="mix_synth_level_description">樂譜 MIDI 合成總音量，0 dB 為響度對齊後的基準</string>
     <string name="audio_details">音訊詳情</string>
     <string name="playback_progress">播放進度</string>
     <string name="playback_to_start">回到開頭</string>
